@@ -81,8 +81,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Orbit Trader — Análise Técnica M5 & M15" },
-      { name: "description", content: "Analise tecnica institucional em M5 e M15 com leitura multimodal de graficos para execucao manual." },
+      { title: "Orbit Trader — Automação M1, M5 e M15" },
+      { name: "description", content: "Contagem de quatro velas e entrada automática na quinta vela no tempo escolhido." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:site", content: "@Lovable" },

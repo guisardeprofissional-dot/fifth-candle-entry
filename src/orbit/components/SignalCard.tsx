@@ -18,6 +18,7 @@ import type {
   CurrencyCode,
   IndicatorBias,
   OperationalMode,
+  Timeframe,
   TradeResult,
   TradeSignal,
 } from "../types/trading";
@@ -28,11 +29,11 @@ interface SignalCardProps {
   secondsRemaining: number;
   triggerSeconds: number;
   operationalMode: OperationalMode;
+  timeframe: Timeframe;
   isAnalyzing: boolean;
   isStreamConnected: boolean;
+  isRobotRunning: boolean;
   displayCaptureBlocked: boolean;
-  confirmedCandleKeys: Record<string, boolean>;
-  onConfirmEntry: (candleKey: string) => void;
   onMarkResult: (id: number, res: TradeResult) => void;
   onConnectTab: () => void;
   onCaptureNow: () => void;
@@ -62,17 +63,18 @@ export function SignalCard({
   secondsRemaining,
   triggerSeconds,
   operationalMode,
+  timeframe,
   isAnalyzing,
   isStreamConnected,
+  isRobotRunning,
   displayCaptureBlocked,
-  confirmedCandleKeys,
-  onConfirmEntry,
   onMarkResult,
   onConnectTab,
   onCaptureNow,
   onTriggerUpload,
 }: SignalCardProps) {
   const [showDetails, setShowDetails] = useState(true);
+  const timeframeLabel = timeframe === "M1" ? "1m" : timeframe === "M5" ? "5m" : "15m";
 
   const isWaiting = currentSignal?.sinal === "AGUARDAR";
   const isIdealTrade =
@@ -92,9 +94,6 @@ export function SignalCard({
     currentSignal &&
       (currentSignal.candleKey === currentCandleKey || currentSignal.isSimulation)
   );
-  const isConfirmed = Boolean(
-    currentSignal && confirmedCandleKeys[currentSignal.candleKey]
-  );
 
   return (
     <section
@@ -106,12 +105,12 @@ export function SignalCard({
         <div>
           <h2 className="font-display text-base font-bold text-white">
             {operationalMode === "OPERACIONAL_V4_V5"
-              ? "Mesa Operacional 5m (4ª → 5ª Vela) · RET e REV + FE"
+              ? `Mesa Operacional ${timeframe} (4ª → 5ª Vela) · RET e REV + FE`
               : "Mesa Seletiva · Estratégia RET e REV + FE"}
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
             {operationalMode === "OPERACIONAL_V4_V5"
-              ? "Avalia 4 velas fechadas de M1 + contexto M5/M15 para registrar hipótese e entrar na 5ª vela com vencimento real de 5 minutos"
+              ? `Avalia 4 velas fechadas de ${timeframe} para entrar automaticamente na 5ª vela com vencimento de ${timeframeLabel}`
               : "Só indica entrada quando RET e REV (±9/±10) e FE (Cruzamento/Engolfo) coincidem no ponto ideal"}
           </p>
         </div>
@@ -139,11 +138,13 @@ export function SignalCard({
           <div className="flex items-center gap-2.5 text-xs text-slate-300">
             <Clock className="w-4 h-4 text-emerald-400 shrink-0" />
             <span>
-              {isStreamConnected
-                ? operationalMode === "OPERACIONAL_V4_V5"
-                  ? `Modo Operacional 5m ativo — avalia automaticamente na 4ª vela de M1 (${triggerSeconds}s antes da 5ª vela).`
-                  : `Monitoramento automático ativo — o alerta só dispara quando RET e REV + FE formarem o setup ideal (checagem aos ${triggerSeconds}s).`
-                : "Conecte a aba da Pocket Option para monitorar automaticamente o ciclo 4ª→5ª vela."}
+              {!isRobotRunning
+                ? "Robô parado — clique em Iniciar robô para começar a contagem."
+                : operationalMode === "OPERACIONAL_V4_V5"
+                  ? `Modo Operacional ${timeframe} ativo — entrada automática na 5ª vela, com avaliação na 4ª vela (${triggerSeconds}s antes).`
+                  : isStreamConnected
+                    ? `Monitoramento automático ativo — o alerta só dispara quando RET e REV + FE formarem o setup ideal (checagem aos ${triggerSeconds}s).`
+                    : "Conecte a aba da Pocket Option para monitorar automaticamente."}
             </span>
           </div>
           {isStreamConnected && (
@@ -166,7 +167,7 @@ export function SignalCard({
               Avaliando ciclo RET e REV + FE (M1 / M5 / M15)
             </p>
             <p className="text-xs text-slate-400 mt-1">
-              Lendo 4 velas fechadas de M1 e registrando hipótese técnica antes da 5ª vela...
+              Lendo 4 velas fechadas de {timeframe} e registrando hipótese técnica antes da 5ª vela...
             </p>
           </div>
         </div>
@@ -174,10 +175,10 @@ export function SignalCard({
         <div className="py-12 px-6 rounded-xl border border-slate-800/80 bg-[#090d16]/60 flex flex-col items-center justify-center text-center gap-4">
           <div className="max-w-md space-y-1.5">
             <p className="text-sm font-medium text-slate-200">
-              Aguardando leitura inicial da estratégia RET e REV + FE
+              {isRobotRunning ? "Robô iniciado · aguardando a 4ª vela" : "Robô parado · clique em Iniciar robô"}
             </p>
             <p className="text-xs text-slate-400 leading-relaxed">
-              Espelhe a aba da Pocket Option para operar o ciclo de 5 minutos (4ª → 5ª vela) ou pressione{" "}
+              A contagem usará 4 velas de {timeframe} e executará na 5ª. Espelhe a aba para analisar o gráfico ou pressione{" "}
               <kbd className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200 font-mono text-[11px] whitespace-nowrap">
                 Ctrl + V
               </kbd>{" "}
@@ -324,19 +325,14 @@ export function SignalCard({
             </span>
           </div>
 
-          {/* PROMINENT NEXT-CANDLE ACTION BUTTON */}
+          {/* Automatic entry status: no confirmation click required. */}
           <div className="mb-5">
-            <button
-              type="button"
-              onClick={() => onConfirmEntry(currentSignal.candleKey)}
-              className={`w-full py-4 px-5 rounded-xl font-display transition-colors flex flex-wrap items-center justify-between gap-4 cursor-pointer ${
+            <div
+              role="status"
+              className={`w-full py-4 px-5 rounded-xl font-display flex flex-wrap items-center justify-between gap-4 border ${
                 currentSignal.sinal === "COMPRA"
-                  ? isConfirmed
-                    ? "bg-emerald-600 text-white border border-emerald-400"
-                    : "bg-emerald-500 hover:bg-emerald-400 text-slate-950"
-                  : isConfirmed
-                  ? "bg-rose-600 text-white border border-rose-400"
-                  : "bg-rose-500 hover:bg-rose-400 text-white"
+                  ? "bg-emerald-600 text-white border-emerald-400"
+                  : "bg-rose-600 text-white border-rose-400"
               }`}
             >
               <div className="flex items-center gap-3 text-left">
@@ -347,32 +343,17 @@ export function SignalCard({
                 )}
                 <div>
                   <div className="text-xl sm:text-2xl font-extrabold tracking-tight leading-tight">
-                    {isConfirmed
-                      ? currentSignal.sinal === "COMPRA"
-                        ? "COMPRA CONFIRMADA NA 5ª VELA"
-                        : "VENDA CONFIRMADA NA 5ª VELA"
-                      : currentSignal.sinal === "COMPRA"
-                      ? "COMPRAR NA 5ª VELA (CALL · 5m)"
-                      : "VENDER NA 5ª VELA (PUT · 5m)"}
+                    {currentSignal.sinal === "COMPRA"
+                      ? `COMPRA AUTOMÁTICA NA 5ª VELA (CALL · ${timeframeLabel})`
+                      : `VENDA AUTOMÁTICA NA 5ª VELA (PUT · ${timeframeLabel})`}
                   </div>
-                  <div
-                    className={`text-xs font-medium mt-0.5 ${
-                      currentSignal.sinal === "COMPRA" && !isConfirmed
-                        ? "text-slate-900"
-                        : "text-white/90"
-                    }`}
-                  >
-                    {isConfirmed
-                      ? `Entrada marcada · ${formatMoney(
-                          currentSignal.valorEntrada,
-                          currentSignal.moeda
-                        )} às ${currentSignal.horarioEntrada} (venc. ${
-                          currentSignal.horarioVencimento || "+5m"
-                        })`
-                      : `Hipótese registrada · Clique para confirmar ${formatMoney(
-                          currentSignal.valorEntrada,
-                          currentSignal.moeda
-                        )} às ${currentSignal.horarioEntrada}`}
+                  <div className="text-xs font-medium mt-0.5 text-white/90">
+                    {`Entrada programada sem confirmação · ${formatMoney(
+                      currentSignal.valorEntrada,
+                      currentSignal.moeda
+                    )} às ${currentSignal.horarioEntrada} (venc. ${
+                      currentSignal.horarioVencimento || timeframeLabel
+                    })`}
                   </div>
                 </div>
               </div>
@@ -380,16 +361,16 @@ export function SignalCard({
               <div className="text-right font-mono tabular-nums shrink-0">
                 <div className="text-xs font-bold uppercase tracking-wider">
                   {isForCurrentUpcomingCandle
-                    ? secondsRemaining <= 1
-                      ? "ENTRAR AGORA"
-                      : `Início em ${secondsRemaining}s`
+                    ? secondsRemaining <= 0
+                      ? "ENVIANDO ENTRADA"
+                      : `Execução em ${secondsRemaining}s`
                     : `Entrada ${currentSignal.horarioEntrada}`}
                 </div>
                 <div className="text-sm font-extrabold">
                   {chancePositivo}% prob. técnica
                 </div>
               </div>
-            </button>
+            </div>
           </div>
 
           {/* Entry & Validation Horizon Metrics */}
@@ -419,7 +400,7 @@ export function SignalCard({
 
             <div>
               <span className="block text-[11px] text-slate-400 mb-1">
-                Entrada → Vencimento (5m)
+                Entrada → Vencimento ({timeframeLabel})
               </span>
               <span className="font-mono text-sm font-semibold text-slate-100 tabular-nums">
                 {currentSignal.horarioEntrada} →{" "}
@@ -469,7 +450,7 @@ export function SignalCard({
               <div className="flex items-center justify-between gap-2 mb-3">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-semibold text-white">
-                    Leitura Técnica (M1 4 velas · RET e REV + FE)
+                    Leitura Técnica ({timeframe} · 4 velas · RET e REV + FE)
                   </span>
                   {currentSignal.reportPending && (
                     <span className="inline-flex items-center gap-1.5 text-[11px] text-amber-300">
@@ -534,7 +515,7 @@ export function SignalCard({
           <div className="mt-5 pt-4 border-t border-white/10 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="text-xs text-slate-300 font-medium">
-                Validar resultado no vencimento real (5m):
+                Validar resultado no vencimento real ({timeframeLabel}):
               </span>
               <div className="flex flex-wrap items-center gap-2">
                 <button

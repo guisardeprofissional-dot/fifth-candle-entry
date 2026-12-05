@@ -5,10 +5,20 @@ export const Route = createFileRoute("/")({
   ssr: false,
   head: () => ({
     meta: [
-      { title: "Orbit Trader — Análise Técnica M5 & M15" },
-      { name: "description", content: "Analise tecnica institucional em M5 e M15 com leitura multimodal de graficos para execucao manual." },
-      { property: "og:title", content: "Orbit Trader — Análise Técnica M5 & M15" },
-      { property: "og:description", content: "Analise tecnica institucional em M5 e M15 com leitura multimodal de graficos para execucao manual." },
+      { title: "Orbit Trader — Automação M1, M5 e M15" },
+      {
+        name: "description",
+        content:
+          "Contagem de quatro velas em M1, M5 ou M15 e entrada automática na quinta vela pela extensão da corretora.",
+      },
+      { property: "og:title", content: "Orbit Trader — Automação M1, M5 e M15" },
+      {
+        property: "og:description",
+        content:
+          "Contagem de quatro velas em M1, M5 ou M15 e entrada automática na quinta vela pela extensão da corretora.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: App,

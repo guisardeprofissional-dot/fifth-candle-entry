@@ -183,7 +183,7 @@ function resolveSignalDecision(
   }
 
   if (operationalMode === "OPERACIONAL_V4_V5") {
-    // Operational mode: every 5m cycle (4th M1 candle -> 5th M1 candle entry, 5m expiration)
+    // Operational mode: four candles in the selected timeframe, then entry on the fifth.
     // chooses the strongest technical direction (COMPRA or VENDA) without inventing fake 90%+ odds.
     let decided: "COMPRA" | "VENDA" = "COMPRA";
     if (bothAgreeBuy) {
@@ -240,7 +240,7 @@ function formatPreviousContext(previousCandles: unknown): string {
 
 const STRATEGY_RULES = `ESTRATÉGIA DUAL: INDICADOR "RET e REV" + INDICADOR "FE" + LEITURA DE CANDLES (M1 / M5 / M15).
 REGRAS DE DADOS:
-- Avalie M1 (detalhe das 4 últimas velas fechadas), e utilize contexto M5 (tendência principal) e M15 (zonas relevantes) APENAS se esses timeframes ou médias maiores estiverem visíveis na imagem. Nunca invente dados ausentes.
+- Avalie o timeframe selecionado (detalhe das 4 últimas velas fechadas) e utilize outros timeframes APENAS se estiverem visíveis na imagem. Nunca invente dados ausentes.
 
 1. INDICADOR "RET e REV" (Belkhayate Timing / Desvio do Centro de Gravidade MBA=5, Níveis Significativos ±9 e Extremos ±10):
    - Se o subgráfico "RET e REV" estiver visível na imagem: leia se os candles normalizados tocaram/ultrapassaram as linhas inferiores (-9 azul / -10 verde => COMPRA por exaustão/retração) ou superiores (+9 amarelo / +10 vermelho => VENDA por exaustão/retração), ou se estão na zona neutra (-8 a +8 => NEUTRO).
@@ -248,11 +248,11 @@ REGRAS DE DADOS:
 
 2. INDICADOR "FE" (Cruzamento Momentum SMA(1)-SMA(34) vs EMA(6) + Alinhamento Médias 3/6/100-133 + Engolfo/Sniper Outside Bar):
    - Se as setas/médias "FE COMPRA" / "FE VENDA" estiverem visíveis: leia o sinal ativo.
-   - Se não estiverem desenhadas: avalie direção das médias rápidas, sequência das últimas 4 velas fechadas de M1, força compradora/vendedora e padrões (engolfo, martelo, estrela cadente, rejeição).
+   - Se não estiverem desenhadas: avalie direção das médias rápidas, sequência das últimas 4 velas fechadas do timeframe selecionado, força compradora/vendedora e padrões (engolfo, martelo, estrela cadente, rejeição).
 
-3. MODO SELETIVO vs MODO OPERACIONAL (4ª VELA -> ENTRADA NA 5ª VELA COM VENCIMENTO DE 5 MINUTOS):
+3. MODO SELETIVO vs MODO OPERACIONAL (4ª VELA -> ENTRADA NA 5ª VELA):
    - No modo SELETIVO: só libere COMPRA ou VENDA se RET e REV e FE concordarem no ponto ideal; caso contrário responda AGUARDAR.
-   - No modo OPERACIONAL (Ciclo 5m · 4ª para 5ª vela): você está avaliando na 4ª vela de M1 para registrar uma hipótese técnica de entrada na abertura da 5ª vela com vencimento de 5 minutos reais. Escolha OBRIGATORIAMENTE "COMPRA" ou "VENDA" indicando a direção de maior probabilidade técnica (nunca responda AGUARDAR neste modo) e informe uma probabilidade honesta (55-74% se moderada, 75-92% se confluência ideal RET+FE).`;
+   - No modo OPERACIONAL: você está avaliando na 4ª vela do timeframe informado para registrar uma hipótese técnica de entrada na abertura da 5ª vela, com vencimento nesse mesmo timeframe. Escolha OBRIGATORIAMENTE "COMPRA" ou "VENDA" indicando a direção de maior probabilidade técnica (nunca responda AGUARDAR neste modo) e informe uma probabilidade honesta (55-74% se moderada, 75-92% se confluência ideal RET+FE).`;
 
 export const app = createShimApp();
 {
@@ -294,8 +294,8 @@ export const app = createShimApp();
 
       const quickPrompt =
         validOpMode === "OPERACIONAL_V4_V5"
-          ? `MODO OPERACIONAL (4ª VELA M1 -> ENTRADA NA 5ª VELA COM VENCIMENTO DE 5 MINUTOS).
-Avalie as 4 velas fechadas de M1 e o contexto visível (RET e REV + FE + médias) para construir a hipótese técnica de entrada na abertura da 5ª vela com vencimento de 5 minutos.
+          ? `MODO OPERACIONAL ${validTimeframe} (4ª VELA -> ENTRADA NA 5ª VELA).
+Avalie as 4 velas fechadas de ${validTimeframe} e o contexto visível (RET e REV + FE + médias) para construir a hipótese técnica de entrada na abertura da 5ª vela com vencimento de ${validTimeframe}.
 Escolha obrigatoriamente sinal="COMPRA" ou sinal="VENDA" (NUNCA retorne AGUARDAR neste modo). Marque setupIdeal=true somente se RET e REV e FE concordarem plenamente.`
           : `Avalie este gráfico (${validTimeframe}) pela estratégia seletiva RET e REV + FE.
 Não force entrada: se não for um ponto ideal com os dois critérios concordando, retorne sinal="AGUARDAR" e setupIdeal=false.`;
@@ -485,7 +485,7 @@ Não force entrada: se não for um ponto ideal com os dois critérios concordand
 
       const modeInstruction =
         validOpMode === "OPERACIONAL_V4_V5"
-          ? `\nMODO OPERACIONAL ATIVO (4ª vela -> 5ª vela · Vencimento 5 min): construa a hipótese usando as 4 velas fechadas de M1 + RET e REV + FE (+ M5/M15 se visível). Retorne obrigatoriamente COMPRA ou VENDA.`
+          ? `\nMODO OPERACIONAL ATIVO ${validTimeframe} (4ª vela -> 5ª vela): construa a hipótese usando as 4 velas fechadas de ${validTimeframe} + RET e REV + FE (+ contexto adicional somente se visível). Retorne obrigatoriamente COMPRA ou VENDA.`
           : "";
 
       const systemInstruction = `${STRATEGY_RULES}
@@ -503,7 +503,7 @@ Seja direto e conciso: no máximo 1 frase curta (até 20 palavras) por campo.${m
               },
             },
             {
-              text: `Detalhe a leitura #${candleNum} (${validOpMode === "OPERACIONAL_V4_V5" ? "Ciclo 4ª→5ª vela · Vencimento 5m" : validTimeframe}) pelos dois indicadores (RET e REV + FE).\nLeituras recentes:\n${historySummary}\n\nRetorne JSON estruturado sem inventar dados ausentes.`,
+              text: `Detalhe a leitura #${candleNum} (${validOpMode === "OPERACIONAL_V4_V5" ? `Ciclo ${validTimeframe} 4ª→5ª vela · Vencimento ${validTimeframe}` : validTimeframe}) pelos dois indicadores (RET e REV + FE).\nLeituras recentes:\n${historySummary}\n\nRetorne JSON estruturado sem inventar dados ausentes.`,
             },
           ],
         },
@@ -733,11 +733,11 @@ Seja direto e conciso: no máximo 1 frase curta (até 20 palavras) por campo.${m
       const hasRefPrice = Number.isFinite(refPriceNum) && refPriceNum > 0;
 
       const promptText = isCycle5m
-        ? `Olhe o gráfico da corretora na imagem agora no vencimento de 5 minutos (${String(horarioVencimento || "")}).
+        ? `Olhe o gráfico da corretora na imagem agora no vencimento de ${validTimeframe} (${String(horarioVencimento || "")}).
 A operação teve entrada às ${String(horarioEntrada || "")} com preço de referência ${String(precoReferencia || "atual no gráfico")}.
 1) Leia o PREÇO ATUAL visível na etiqueta do gráfico na direita (precoFinal, somente número se visível, senão "Não visível").
 2) Avalie a cor da última vela fechada imediatamente à esquerda (VERDE, VERMELHA, DOJI ou INDEFINIDO).
-3) Informe se no horizonte de 5 minutos entre ${String(horarioEntrada || "")} e ${String(horarioVencimento || "")} o preço subiu (ALTA), caiu (BAIXA), empatou (EMPATE) ou está INDEFINIDO.`
+3) Informe se no horizonte de ${validTimeframe} entre ${String(horarioEntrada || "")} e ${String(horarioVencimento || "")} o preço subiu (ALTA), caiu (BAIXA), empatou (EMPATE) ou está INDEFINIDO.`
         : `Olhe o gráfico de candles ${validTimeframe} da corretora na imagem.
 Acabou de encerrar a vela que iniciou em ${String(horarioEntrada || "")} (ou seja, a última vela fechada imediatamente antes da vela atual que acabou de abrir na direita do gráfico).
 Identifique a COR dessa última vela fechada (VERDE, VERMELHA, DOJI ou INDEFINIDO) e a cotação atual visível (precoFinal).`;

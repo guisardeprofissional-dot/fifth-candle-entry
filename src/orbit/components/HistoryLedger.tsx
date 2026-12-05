@@ -1,11 +1,12 @@
 // @ts-nocheck -- imported verbatim from the original project
 import { useState } from "react";
 import { Download, Eye, Search, Trash2, X } from "lucide-react";
-import type { CurrencyCode, TradeResult, TradeSignal } from "../types/trading";
+import type { CurrencyCode, Timeframe, TradeResult, TradeSignal } from "../types/trading";
 
 interface HistoryLedgerProps {
   history: TradeSignal[];
   currency: CurrencyCode;
+  timeframe: Timeframe;
   onMarkResult: (id: number, res: TradeResult) => void;
   onClearHistory: () => void;
 }
@@ -28,6 +29,7 @@ function getChance(item: TradeSignal): number {
 export function HistoryLedger({
   history,
   currency,
+  timeframe,
   onMarkResult,
   onClearHistory,
 }: HistoryLedgerProps) {
@@ -53,6 +55,8 @@ export function HistoryLedger({
   const callLosses = losses.filter((h) => h.sinal === "COMPRA").length;
   const putWins = wins.filter((h) => h.sinal === "VENDA").length;
   const putLosses = losses.filter((h) => h.sinal === "VENDA").length;
+  const m1Wins = wins.filter((h) => h.timeframe === "M1").length;
+  const m1Losses = losses.filter((h) => h.timeframe === "M1").length;
   const m5Wins = wins.filter((h) => h.timeframe === "M5").length;
   const m5Losses = losses.filter((h) => h.timeframe === "M5").length;
   const m15Wins = wins.filter((h) => h.timeframe === "M15").length;
@@ -96,7 +100,7 @@ export function HistoryLedger({
       "Entrada #",
       "Modo",
       "Horario Referencia",
-      "Horario Vencimento (5m)",
+      "Horario Vencimento",
       "Emitido",
       "Timeframe",
       "Ativo",
@@ -168,7 +172,7 @@ export function HistoryLedger({
     const link = document.createElement("a");
     const today = new Date().toISOString().slice(0, 10);
     link.href = url;
-    link.download = `validacao-orbit-5m-${today}.csv`;
+    link.download = `validacao-orbit-${today}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -178,16 +182,16 @@ export function HistoryLedger({
   return (
     <section
       id="historico"
-      aria-label="Relatório de validação estatística 5 minutos"
+      aria-label={`Relatório de validação estatística ${timeframe}`}
       className="bg-[#0e1525] border border-slate-800/90 rounded-xl p-6 flex flex-col gap-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-slate-800/80">
         <div>
           <h3 className="font-display text-base font-bold text-white">
-            Histórico e Validação Estatística (Horizonte 5m)
+            Histórico e Validação Estatística ({timeframe})
           </h3>
           <p className="text-xs text-slate-400 mt-0.5">
-            Registra preço de referência, vencimento real (+5m), empates, atrasos e resultado considerando payout
+            Registra preço de referência, vencimento no tempo de cada operação, empates, atrasos e resultado considerando payout
           </p>
         </div>
 
@@ -288,6 +292,13 @@ export function HistoryLedger({
               VENDA:{" "}
               <strong className="text-slate-200">
                 {putWins}W / {putLosses}L
+              </strong>
+            </span>
+            <span aria-hidden="true" className="text-slate-700">·</span>
+            <span>
+              M1:{" "}
+              <strong className="text-slate-200">
+                {m1Wins}W / {m1Losses}L
               </strong>
             </span>
             <span aria-hidden="true" className="text-slate-700">·</span>
@@ -402,7 +413,7 @@ export function HistoryLedger({
         <div className="rounded-xl border border-slate-700 bg-[#090d16] p-4 space-y-2.5 text-xs">
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
             <div className="font-semibold text-white">
-              Registro #{inspectedEntry.candleNumero} · {inspectedEntry.ativo} ({inspectedEntry.horarioEntrada} → {inspectedEntry.horarioVencimento || "5m"})
+              Registro #{inspectedEntry.candleNumero} · {inspectedEntry.ativo} ({inspectedEntry.horarioEntrada} → {inspectedEntry.horarioVencimento || "—"})
             </div>
             <button
               type="button"
@@ -422,7 +433,7 @@ export function HistoryLedger({
                 : ""}
             </div>
             <div>
-              <span className="text-slate-500">Preço Após 5m / Dif.: </span>
+              <span className="text-slate-500">Preço Após {inspectedEntry.timeframe} / Dif.: </span>
               {inspectedEntry.precoFinal || "—"}
               {inspectedEntry.diferencaPreco ? ` (${inspectedEntry.diferencaPreco})` : ""}
               {inspectedEntry.direcaoMovimento ? ` · ${inspectedEntry.direcaoMovimento}` : ""}
@@ -468,7 +479,7 @@ export function HistoryLedger({
             Nenhuma hipótese registrada ainda
           </p>
           <p className="text-xs text-slate-500 mt-1">
-            As hipóteses avaliadas na 4ª vela (para entrada na 5ª vela e vencimento em 5m) serão registradas aqui antes do resultado futuro.
+            As entradas da 5ª vela em {timeframe} serão registradas aqui antes do resultado futuro.
           </p>
         </div>
       ) : filteredHistory.length === 0 ? (

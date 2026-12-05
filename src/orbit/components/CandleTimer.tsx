@@ -1,5 +1,12 @@
 // @ts-nocheck -- imported verbatim from the original project
-import { AlertTriangle, ArrowDownRight, ArrowUpRight, Clock } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowDownRight,
+  ArrowUpRight,
+  Clock,
+  Pause,
+  Play,
+} from "lucide-react";
 import type { AutoCaptureMode, Timeframe, TradeSignal } from "../types/trading";
 
 interface CandleTimerProps {
@@ -14,12 +21,13 @@ interface CandleTimerProps {
   targetHorarioEntrada: string;
   targetHorarioVencimento: string;
   isStreamConnected: boolean;
+  isRobotRunning: boolean;
+  isExtensionConnected: boolean;
   isAnalyzing: boolean;
   nextContinuousIn: number;
   activeCandleSignal: TradeSignal | null;
   isWaitingSignal: boolean;
-  onConfirmEntry: (candleKey: string) => void;
-  isEntryConfirmed: boolean;
+  onToggleRobot: () => void;
 }
 
 export function CandleTimer({
@@ -34,43 +42,52 @@ export function CandleTimer({
   targetHorarioEntrada,
   targetHorarioVencimento,
   isStreamConnected,
+  isRobotRunning,
+  isExtensionConnected,
   isAnalyzing,
   nextContinuousIn,
   activeCandleSignal,
   isWaitingSignal,
-  onConfirmEntry,
-  isEntryConfirmed,
+  onToggleRobot,
 }: CandleTimerProps) {
-  const isCycle5m = autoMode === "CICLO_5M_V4_V5";
-  const totalCandleSeconds = isCycle5m ? 300 : timeframe === "M1" ? 60 : timeframe === "M5" ? 300 : 900;
-  const effectiveWindowSeconds = isCycle5m ? m1SecondsRemaining : secondsRemaining;
-  const isInTriggerWindow = isCycle5m
-    ? cycleCandleIndex === 4 && m1SecondsRemaining <= triggerSeconds
-    : secondsRemaining <= triggerSeconds;
+  const isCycle = autoMode === "CICLO_5M_V4_V5";
+  const timeframeMinutes = timeframe === "M1" ? 1 : timeframe === "M5" ? 5 : 15;
+  const timeframeLabel = `${timeframeMinutes}m`;
+  const totalCandleSeconds = timeframeMinutes * 60;
+  const effectiveWindowSeconds = isCycle ? m1SecondsRemaining : secondsRemaining;
+  const isInTriggerWindow =
+    isRobotRunning &&
+    (isCycle
+      ? cycleCandleIndex === 4 && m1SecondsRemaining <= triggerSeconds
+      : secondsRemaining <= triggerSeconds);
 
-  const elapsedPercent = isCycle5m
-    ? Math.min(100, Math.max(0, ((300 - secondsRemaining) / 300) * 100))
-    : Math.min(
-        100,
-        Math.max(0, ((totalCandleSeconds - secondsRemaining) / totalCandleSeconds) * 100)
-      );
+  const elapsedPercent = Math.min(
+    100,
+    Math.max(0, ((totalCandleSeconds - secondsRemaining) / totalCandleSeconds) * 100),
+  );
 
   const hasIdealEntry =
+    isRobotRunning &&
     activeCandleSignal &&
     (activeCandleSignal.sinal === "COMPRA" || activeCandleSignal.sinal === "VENDA");
+  const signalSecondsRemaining = activeCandleSignal?.executeAtMs
+    ? Math.max(0, Math.ceil((activeCandleSignal.executeAtMs - Date.now()) / 1000))
+    : secondsRemaining;
 
-  let statusLabel = "Aguardando conexão da aba";
-  if (isStreamConnected) {
+  let statusLabel = "Robô parado · clique em Iniciar";
+  if (isRobotRunning) {
     if (!autoCapture) {
-      statusLabel = "Captura manual ativa";
-    } else if (isCycle5m) {
+      statusLabel = "Automação pausada";
+    } else if (isCycle) {
       if (cycleCandleIndex === 4) {
         statusLabel = `Avalia na 4ª vela em ${Math.max(0, m1SecondsRemaining - triggerSeconds)}s`;
       } else if (cycleCandleIndex === 5) {
-        statusLabel = `5ª vela ativa · próx. ciclo 4ª vela`;
+        statusLabel = "5ª vela ativa · entrada automática enviada";
       } else {
-        statusLabel = `Ciclo M1 · vela ${cycleCandleIndex}/5 (avalia na 4ª)`;
+        statusLabel = `Ciclo ${timeframe} · vela ${cycleCandleIndex}/5 (avalia na 4ª)`;
       }
+    } else if (!isStreamConnected) {
+      statusLabel = "Aguardando espelhamento da aba";
     } else if (autoMode === "VELA") {
       statusLabel = `Checagem RET+FE aos ${triggerSeconds}s`;
     } else {
@@ -87,16 +104,16 @@ export function CandleTimer({
             ? "bg-emerald-950/35 border-emerald-500/50"
             : "bg-rose-950/35 border-rose-500/50"
           : isInTriggerWindow
-          ? "bg-amber-500/10 border-amber-500/50"
-          : "bg-[#0e1525] border-slate-800/90"
+            ? "bg-amber-500/10 border-amber-500/50"
+            : "bg-[#0e1525] border-slate-800/90"
       }`}
     >
       <div className="flex items-center justify-between gap-3 mb-2">
         <div className="flex items-center gap-2 text-xs font-medium text-slate-400">
           <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
           <span>
-            {isCycle5m
-              ? `Ciclo 5m (4ª → 5ª vela) · M1 ${cycleCandleIndex}/5`
+            {isCycle
+              ? `Ciclo ${timeframeLabel} (4ª → 5ª vela) · ${isRobotRunning ? `${timeframe} ${cycleCandleIndex}/5` : "parado"}`
               : `Fechamento da vela ${timeframe}`}
           </span>
         </div>
@@ -105,17 +122,15 @@ export function CandleTimer({
           <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
             <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
             <span>
-              {isCycle5m
+              {isCycle
                 ? `Avaliando 4ª vela (${effectiveWindowSeconds}s)`
                 : `Janela de checagem (${secondsRemaining}s)`}
             </span>
           </div>
         ) : (
           <span
-            className={`text-xs font-mono tabular-nums ${
-              isStreamConnected && autoCapture
-                ? "text-emerald-400"
-                : "text-slate-400"
+            className={`text-right text-xs font-mono tabular-nums ${
+              isRobotRunning && autoCapture ? "text-emerald-400" : "text-slate-400"
             }`}
           >
             {statusLabel}
@@ -129,43 +144,63 @@ export function CandleTimer({
             isInTriggerWindow ? "text-amber-300" : "text-white"
           }`}
         >
-          {timeLeftStr}
+          {isRobotRunning ? timeLeftStr : "00:00"}
         </span>
 
         <div className="text-right text-xs text-slate-400">
-          {isCycle5m ? (
+          {isCycle ? (
             <div className="space-y-0.5">
               <div>
                 Entrada 5ª vela:{" "}
-                <strong className="text-slate-200 font-mono">{targetHorarioEntrada}</strong>
+                <strong className="text-slate-200 font-mono">
+                  {isRobotRunning ? targetHorarioEntrada : "--:--:--"}
+                </strong>
               </div>
               <div>
-                Vencimento real 5m:{" "}
-                <strong className="text-emerald-400 font-mono">{targetHorarioVencimento}</strong>
+                Vencimento {timeframeLabel}:{" "}
+                <strong className="text-emerald-400 font-mono">
+                  {isRobotRunning ? targetHorarioVencimento : "--:--:--"}
+                </strong>
               </div>
             </div>
           ) : (
             <>
               <span>Expiração: </span>
               <strong className="text-slate-200 font-semibold">
-                {timeframe === "M1" ? "1 minuto" : timeframe === "M5" ? "5 minutos" : "15 minutos"}
+                {timeframeMinutes === 1 ? "1 minuto" : `${timeframeMinutes} minutos`}
               </strong>
             </>
           )}
         </div>
       </div>
 
-      {isCycle5m ? (
-        <div className="mt-4 grid grid-cols-5 gap-1.5" aria-label="Progresso das 5 velas de M1">
+      <button
+        type="button"
+        onClick={onToggleRobot}
+        className={`mt-4 w-full py-3 px-4 rounded-lg font-display font-bold text-sm transition-colors inline-flex items-center justify-center gap-2 cursor-pointer ${
+          isRobotRunning
+            ? "bg-rose-500 hover:bg-rose-400 text-white"
+            : "bg-emerald-500 hover:bg-emerald-400 text-slate-950"
+        }`}
+      >
+        {isRobotRunning ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+        {isRobotRunning ? "Pausar robô" : "Iniciar robô"}
+      </button>
+
+      {isRobotRunning && (
+        <p className={`mt-2 text-center text-[11px] ${isExtensionConnected ? "text-emerald-400" : "text-amber-300"}`}>
+          {isExtensionConnected
+            ? `Entrada automática pela extensão · 4 velas ${timeframe} → entrada na 5ª`
+            : "Extensão não detectada: ative-a para o robô clicar na corretora"}
+        </p>
+      )}
+
+      {isCycle ? (
+        <div className="mt-4 grid grid-cols-5 gap-1.5" aria-label={`Progresso das 5 velas de ${timeframe}`}>
           {[1, 2, 3, 4, 5].map((step) => {
-            const isCurrent = step === cycleCandleIndex;
-            const isPast = step < cycleCandleIndex;
-            const label =
-              step === 4
-                ? "V4 · Avaliar"
-                : step === 5
-                ? "V5 · Entrar"
-                : `V${step}`;
+            const isCurrent = isRobotRunning && step === cycleCandleIndex;
+            const isPast = isRobotRunning && step < cycleCandleIndex;
+            const label = step === 4 ? "V4 · Avaliar" : step === 5 ? "V5 · Entrar" : `V${step}`;
             return (
               <div
                 key={step}
@@ -175,8 +210,8 @@ export function CandleTimer({
                       ? "bg-emerald-500 border-emerald-300 text-white animate-pulse"
                       : "bg-red-600/80 border-red-400 text-white"
                     : isPast
-                    ? "bg-emerald-600/80 border-emerald-400 text-white"
-                    : "bg-[#090d16] border-slate-800 text-slate-500"
+                      ? "bg-emerald-600/80 border-emerald-400 text-white"
+                      : "bg-[#090d16] border-slate-800 text-slate-500"
                 }`}
               >
                 {label}
@@ -187,67 +222,47 @@ export function CandleTimer({
       ) : (
         <div className="mt-4 h-1.5 w-full rounded-full bg-slate-900 overflow-hidden">
           <div
-            className={`h-full transition-all duration-300 ${
-              isInTriggerWindow ? "bg-amber-400" : "bg-emerald-500"
-            }`}
-            style={{ width: `${elapsedPercent}%` }}
+            className={`h-full transition-all duration-300 ${isInTriggerWindow ? "bg-amber-400" : "bg-emerald-500"}`}
+            style={{ width: `${isRobotRunning ? elapsedPercent : 0}%` }}
           />
         </div>
       )}
 
-      {isAnalyzing && !hasIdealEntry && (
+      {isRobotRunning && isAnalyzing && !hasIdealEntry && (
         <div className="mt-4 pt-3 border-t border-white/10 text-xs font-medium text-amber-200 flex items-center gap-2">
           <span className="w-3.5 h-3.5 border-2 border-amber-300 border-t-transparent rounded-full animate-spin shrink-0" />
           <span>
-            {isCycle5m
-              ? "Avaliando 4 velas M1 + contexto M5/M15 (RET+FE)..."
+            {isCycle
+              ? `Avaliando 4 velas ${timeframe} + contexto visível (RET+FE)...`
               : "Verificando confluência RET e REV + FE..."}
           </span>
         </div>
       )}
 
-      {!isAnalyzing && !hasIdealEntry && isWaitingSignal && (
+      {isRobotRunning && !isAnalyzing && !hasIdealEntry && isWaitingSignal && (
         <div className="mt-4 pt-3 border-t border-white/10 text-xs text-slate-400">
           Sem ponto ideal agora (RET e REV + FE não alinhados) · Aguardando próximo setup
         </div>
       )}
 
       {hasIdealEntry && (
-        <div className="mt-4 pt-3 border-t border-white/10">
-          <button
-            type="button"
-            onClick={() => onConfirmEntry(activeCandleSignal.candleKey)}
-            className={`w-full py-3 px-4 rounded-xl font-display font-extrabold text-sm tracking-tight transition-colors flex items-center justify-between gap-3 cursor-pointer ${
-              activeCandleSignal.sinal === "COMPRA"
-                ? isEntryConfirmed
-                  ? "bg-emerald-600 text-white"
-                  : "bg-emerald-500 hover:bg-emerald-400 text-slate-950"
-                : isEntryConfirmed
-                ? "bg-rose-600 text-white"
-                : "bg-rose-500 hover:bg-rose-400 text-white"
-            }`}
-          >
-            <span className="inline-flex items-center gap-2 whitespace-nowrap">
-              {activeCandleSignal.sinal === "COMPRA" ? (
-                <ArrowUpRight className="w-5 h-5 shrink-0" />
-              ) : (
-                <ArrowDownRight className="w-5 h-5 shrink-0" />
-              )}
-              <span>
-                {isEntryConfirmed
-                  ? `CONFIRMADO: ${activeCandleSignal.sinal} (${activeCandleSignal.horarioEntrada})`
-                  : activeCandleSignal.sinal === "COMPRA"
-                  ? "HIPÓTESE: COMPRAR 5ª VELA"
-                  : "HIPÓTESE: VENDER 5ª VELA"}
-              </span>
-            </span>
-
-            <span className="font-mono text-xs font-bold tabular-nums whitespace-nowrap">
-              {secondsRemaining <= 1
-                ? "ENTRAR AGORA"
-                : `Inicia em ${secondsRemaining}s`}
-            </span>
-          </button>
+        <div
+          role="status"
+          className={`mt-4 pt-4 border-t border-white/10 rounded-xl font-display font-extrabold text-sm tracking-tight flex items-center justify-between gap-3 ${
+            activeCandleSignal.sinal === "COMPRA" ? "text-emerald-300" : "text-rose-300"
+          }`}
+        >
+          <span className="inline-flex items-center gap-2 whitespace-nowrap">
+            {activeCandleSignal.sinal === "COMPRA" ? (
+              <ArrowUpRight className="w-5 h-5 shrink-0" />
+            ) : (
+              <ArrowDownRight className="w-5 h-5 shrink-0" />
+            )}
+            <span>ENTRADA AUTOMÁTICA: {activeCandleSignal.sinal}</span>
+          </span>
+          <span className="font-mono text-xs font-bold tabular-nums whitespace-nowrap">
+            {signalSecondsRemaining <= 0 ? "ENTRADA ENVIADA À CORRETORA" : `Execução em ${signalSecondsRemaining}s`}
+          </span>
         </div>
       )}
     </section>

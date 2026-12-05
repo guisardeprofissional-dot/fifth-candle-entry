@@ -34,6 +34,12 @@ import type {
   VerifyCandleResultResponse,
 } from "./types/trading";
 import { playSignalSound } from "./utils/sound";
+import {
+  createCycleAnchor,
+  getCycleSnapshot,
+  getTimeframeMinutes,
+  type CycleAnchor,
+} from "./utils/trading-cycle";
 
 const HISTORY_STORAGE_KEY = "orbit_trade_history_v1";
 const BANKROLL_STORAGE_KEY = "orbit_bankroll_v1";
@@ -65,46 +71,57 @@ function formatClock(ms: number): string {
   });
 }
 
-// Synced-time ms of the first full M1 candle after the operation was started (null = not started).
-let cycleAnchorSyncedMs: number | null = null;
-export function startCycleAnchor(totalClockOffsetMs = 0) {
-  const syncedNowMs = Date.now() + totalClockOffsetMs;
-  cycleAnchorSyncedMs = Math.ceil(syncedNowMs / 60000) * 60000;
+let cycleAnchor: CycleAnchor | null = null;
+
+export function startCycleAnchor(
+  timeframe: Timeframe,
+  totalClockOffsetMs = 0
+) {
+  cycleAnchor = createCycleAnchor(
+    timeframe,
+    Date.now() + totalClockOffsetMs
+  );
 }
 
-function getCycle5mState(totalClockOffsetMs = 0): TargetCandleMeta {
-  const syncedNowMs = Date.now() + totalClockOffsetMs;
-  const syncedNow = new Date(syncedNowMs);
-  const sec = syncedNow.getSeconds();
-  const m1SecondsRemaining = 59 - sec;
-  const anchor = cycleAnchorSyncedMs ?? Math.ceil(syncedNowMs / 60000) * 60000;
-  const elapsedMin = Math.floor((syncedNowMs - anchor) / 60000);
-  // Before the first full candle starts we are in the partial "candle 0": show as waiting for candle 1.
-  const cycleCandleIndex = elapsedMin < 0 ? 0 : (elapsedMin % 5) + 1;
-  const blockStartMs = elapsedMin < 0 ? anchor : anchor + Math.floor(elapsedMin / 5) * 5 * 60000;
-  const entryInCurrentBlockMs = blockStartMs + 4 * 60 * 1000;
-  const targetEntrySyncedMs =
-    syncedNowMs < entryInCurrentBlockMs
-      ? entryInCurrentBlockMs
-      : entryInCurrentBlockMs + 5 * 60 * 1000;
+export function stopCycleAnchor() {
+  cycleAnchor = null;
+}
 
+function getCycleState(
+  timeframe: Timeframe,
+  totalClockOffsetMs = 0
+): TargetCandleMeta {
+  if (!cycleAnchor || cycleAnchor.timeframe !== timeframe) {
+    return {
+      horarioEntrada: "--:--:--",
+      horarioVencimento: "--:--:--",
+      candleKey: `CICLO-${timeframe}-PARADO`,
+      slotIndex: -1,
+      executeAtMs: 0,
+      expirationAtMs: 0,
+      cycleCandleIndex: 0,
+      m1SecondsRemaining: 0,
+      secondsUntilEntry: 0,
+    };
+  }
+
+  const syncedNowMs = Date.now() + totalClockOffsetMs;
+  const snapshot = getCycleSnapshot(cycleAnchor, syncedNowMs);
+  const intervalMs = cycleAnchor.intervalMs;
+  const targetEntrySyncedMs = snapshot.targetEntrySyncedMs;
   const executeAtMs = targetEntrySyncedMs - totalClockOffsetMs;
-  const expirationAtMs = executeAtMs + 5 * 60 * 1000;
-  const slotIndex = Math.floor(targetEntrySyncedMs / (5 * 60 * 1000));
+  const slotIndex = Math.floor(targetEntrySyncedMs / intervalMs);
 
   return {
     horarioEntrada: formatClock(targetEntrySyncedMs),
-    horarioVencimento: formatClock(targetEntrySyncedMs + 5 * 60 * 1000),
-    candleKey: `CICLO5M-${slotIndex}`,
+    horarioVencimento: formatClock(snapshot.expirationSyncedMs),
+    candleKey: `CICLO-${timeframe}-${slotIndex}`,
     slotIndex,
     executeAtMs,
-    expirationAtMs,
-    cycleCandleIndex,
-    m1SecondsRemaining,
-    secondsUntilEntry: Math.max(
-      0,
-      Math.floor((targetEntrySyncedMs - syncedNowMs) / 1000)
-    ),
+    expirationAtMs: snapshot.expirationSyncedMs - totalClockOffsetMs,
+    cycleCandleIndex: snapshot.cycleCandleIndex,
+    m1SecondsRemaining: snapshot.candleSecondsRemaining,
+    secondsUntilEntry: snapshot.secondsUntilEntry,
   };
 }
 
@@ -114,10 +131,10 @@ function getTargetMeta(
   totalClockOffsetMs = 0
 ): TargetCandleMeta {
   if (autoMode === "CICLO_5M_V4_V5") {
-    return getCycle5mState(totalClockOffsetMs);
+    return getCycleState(timeframe, totalClockOffsetMs);
   }
 
-  const intervalMin = timeframe === "M1" ? 1 : timeframe === "M5" ? 5 : 15;
+  const intervalMin = getTimeframeMinutes(timeframe);
   const syncedNowMs = Date.now() + totalClockOffsetMs;
   const syncedNow = new Date(syncedNowMs);
   const next = new Date(syncedNow);
@@ -257,6 +274,7 @@ export default function App() {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [autoCapture, setAutoCapture] = useState(true);
   const [autoMode, setAutoMode] = useState<AutoCaptureMode>("CICLO_5M_V4_V5");
+  const [isRobotRunning, setIsRobotRunning] = useState(false);
   const [triggerSeconds, setTriggerSeconds] = useState(() => {
     const saved = Number(localStorage.getItem("orbit_trigger_seconds"));
     return Number.isFinite(saved) && saved > 0 ? saved : 7;
@@ -291,10 +309,10 @@ export default function App() {
     return { bankroll: 100, riskPercent: 2, currency: "USD" };
   });
 
-  const [timeLeftStr, setTimeLeftStr] = useState("04:00");
-  const [secondsRemaining, setSecondsRemaining] = useState(240);
-  const [cycleCandleIndex, setCycleCandleIndex] = useState(1);
-  const [m1SecondsRemaining, setM1SecondsRemaining] = useState(59);
+  const [timeLeftStr, setTimeLeftStr] = useState("00:00");
+  const [secondsRemaining, setSecondsRemaining] = useState(0);
+  const [cycleCandleIndex, setCycleCandleIndex] = useState(0);
+  const [m1SecondsRemaining, setM1SecondsRemaining] = useState(0);
   const [targetHorarioEntrada, setTargetHorarioEntrada] = useState(
     () => getTargetMeta("M5", "CICLO_5M_V4_V5").horarioEntrada
   );
@@ -315,9 +333,6 @@ export default function App() {
   const [displayCaptureBlockedRuntime, setDisplayCaptureBlockedRuntime] =
     useState(false);
   const [currentSignal, setCurrentSignal] = useState<TradeSignal | null>(null);
-  const [confirmedCandleKeys, setConfirmedCandleKeys] = useState<
-    Record<string, boolean>
-  >({});
 
   const isInsideIframe =
     typeof window !== "undefined" && window.self !== window.top;
@@ -363,6 +378,10 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const lastAutoCandleSlotRef = useRef<number>(-1);
+  const isRobotRunningRef = useRef(isRobotRunning);
+  isRobotRunningRef.current = isRobotRunning;
+  const timeframeRef = useRef(timeframe);
+  timeframeRef.current = timeframe;
   const lastForcedDirectionRef = useRef<"COMPRA" | "VENDA">("COMPRA");
   const lastContinuousScanAtRef = useRef<number>(0);
   const historyRef = useRef<TradeSignal[]>(history);
@@ -449,8 +468,20 @@ export default function App() {
   const ensureSignalInHistory = useCallback((sig: TradeSignal) => {
     if (sig.sinal !== "COMPRA" && sig.sinal !== "VENDA") return;
     setHistory((prev) => {
-      if (prev.some((item) => item.candleKey === sig.candleKey)) {
-        return prev;
+      const existing = prev.find((item) => item.candleKey === sig.candleKey);
+      if (existing) {
+        return prev.map((item) =>
+          item.candleKey === sig.candleKey
+            ? {
+                ...sig,
+                resultado: item.resultado,
+                precoEfetivoEntrada:
+                  item.precoEfetivoEntrada || sig.precoEfetivoEntrada,
+                atrasoExecucaoMs:
+                  item.atrasoExecucaoMs ?? sig.atrasoExecucaoMs,
+              }
+            : item
+        );
       }
       return [sig, ...prev];
     });
@@ -669,6 +700,12 @@ export default function App() {
       confirmedByUser = false
     ) => {
       if (signal.sinal !== "COMPRA" && signal.sinal !== "VENDA") return;
+      if (!signal.isSimulation) {
+        if (!isRobotRunningRef.current || signal.timeframe !== timeframeRef.current) {
+          return;
+        }
+        if (executeAtMs < Date.now() - 250) return;
+      }
       window.postMessage(
         {
           source: "ORBIT_TRADER_APP",
@@ -711,7 +748,7 @@ export default function App() {
         totalClockOffsetRef.current
       );
       const effectiveTimeframe: Timeframe =
-        autoMode === "CICLO_5M_V4_V5" ? "M5" : timeframe;
+        timeframe;
       const signalId = captureStartedAtMs;
       const nextCandleNumber =
         historyRef.current.reduce(
@@ -890,7 +927,7 @@ export default function App() {
               filtroQualidade: quick.setupIdeal
                 ? "Setup ideal confirmado"
                 : operationalMode === "OPERACIONAL_V4_V5"
-                ? "Modo Operacional 5m (4ª→5ª vela)"
+                ? `Modo Operacional ${timeframe} (4ª→5ª vela)`
                 : "Filtro seletivo ativo (aguardando ponto ideal)",
               classificacaoFinal,
             },
@@ -1140,6 +1177,55 @@ export default function App() {
     setIsStreamConnected(false);
   }, []);
 
+  const handleToggleRobot = useCallback(() => {
+    window.postMessage(
+      { source: "ORBIT_TRADER_APP", type: "CANCEL_SCHEDULED_SIGNAL" },
+      window.location.origin
+    );
+    lastAutoCandleSlotRef.current = -1;
+    setCurrentSignal(null);
+    setErrorMsg("");
+
+    if (isRobotRunning) {
+      stopCycleAnchor();
+      setIsRobotRunning(false);
+      setTimeLeftStr("00:00");
+      setSecondsRemaining(0);
+      setCycleCandleIndex(0);
+      setM1SecondsRemaining(0);
+      setTargetHorarioEntrada("--:--:--");
+      setTargetHorarioVencimento("--:--:--");
+      setCurrentCandleKey(`CICLO-${timeframe}-PARADO`);
+      return;
+    }
+
+    startCycleAnchor(timeframe, totalClockOffsetRef.current);
+    setAutoCapture(true);
+    setIsRobotRunning(true);
+    if (!extensionConnected) {
+      setExtensionStatusText(
+        "Robô iniciado. Ative a extensão nesta aba para permitir a entrada automática na Pocket Option."
+      );
+    }
+  }, [isRobotRunning, timeframe, extensionConnected]);
+
+  const handleTimeframeChange = useCallback(
+    (nextTimeframe: Timeframe) => {
+      if (nextTimeframe === timeframe) return;
+      window.postMessage(
+        { source: "ORBIT_TRADER_APP", type: "CANCEL_SCHEDULED_SIGNAL" },
+        window.location.origin
+      );
+      lastAutoCandleSlotRef.current = -1;
+      setCurrentSignal(null);
+      setTimeframe(nextTimeframe);
+      if (isRobotRunning) {
+        startCycleAnchor(nextTimeframe, totalClockOffsetRef.current);
+      }
+    },
+    [timeframe, isRobotRunning]
+  );
+
   const connectBrokerTab = useCallback(async () => {
     try {
       if (!navigator.mediaDevices?.getDisplayMedia) {
@@ -1164,7 +1250,6 @@ export default function App() {
         await videoRef.current.play();
       }
 
-      startCycleAnchor(totalClockOffsetRef.current);
       lastAutoCandleSlotRef.current = -1;
       setIsStreamConnected(true);
       setAutoCapture(true);
@@ -1247,9 +1332,84 @@ export default function App() {
     [analyzeBase64Image]
   );
 
-  // Synchronized clock + Automatic capture scheduler (5m cycle 4th->5th candle or selective mode)
+  const prepareAutomaticCycleEntry = useCallback(
+    (meta: TargetCandleMeta) => {
+      const direction = lastForcedDirectionRef.current;
+      const nextCandleNumber =
+        historyRef.current.reduce(
+          (max, item) => Math.max(max, item.candleNumero || 0),
+          0
+        ) + 1;
+      const { valorEntrada, retornoEstimado } = computeEntryValues(
+        55,
+        "Não visível",
+        bankrollCfg.bankroll,
+        bankrollCfg.riskPercent
+      );
+      const automaticSignal: TradeSignal = {
+        id: Date.now(),
+        candleNumero: nextCandleNumber,
+        candleKey: meta.candleKey,
+        hora: formatClock(Date.now()),
+        horarioEntrada: meta.horarioEntrada,
+        horarioVencimento: meta.horarioVencimento,
+        timeframe,
+        operationalMode,
+        sinal: direction,
+        setupIdeal: false,
+        chancePositivo: 55,
+        confianca: "55%",
+        zona: "Entrada operacional da 5ª vela",
+        motivo:
+          "Entrada automática garantida na 5ª vela; a análise da 4ª vela pode atualizar somente a direção.",
+        ativo: "Não identificado",
+        precoAtual: "Não visível",
+        taxaEntrada: "Abertura da 5ª vela",
+        payout: "Não visível",
+        valorEntrada,
+        retornoEstimado,
+        moeda: bankrollCfg.currency,
+        resultado: "PENDENTE",
+        reportPending: false,
+        executeAtMs: meta.executeAtMs,
+        expirationAtMs: meta.expirationAtMs,
+        relatorio: {
+          candleNumero: nextCandleNumber,
+          retRevStatus: "NEUTRO",
+          retRevNivel: "Aguardando leitura da 4ª vela",
+          retRevLeitura: "A entrada não depende da disponibilidade da análise.",
+          feStatus: "NEUTRO",
+          feGatilho: "Aguardando leitura da 4ª vela",
+          feLeitura: "A direção será atualizada se a análise responder a tempo.",
+          confluencia: "Entrada automática na abertura da 5ª vela.",
+          filtroQualidade: `Modo Operacional ${timeframe} (4ª→5ª vela)`,
+          classificacaoFinal:
+            direction === "COMPRA" ? "SINAL IDEAL COMPRA" : "SINAL IDEAL VENDA",
+        },
+      };
+
+      setCurrentSignal(automaticSignal);
+      ensureSignalInHistory(automaticSignal);
+      broadcastSignalToExtension(
+        automaticSignal,
+        meta.executeAtMs,
+        meta.expirationAtMs
+      );
+      if (soundEnabled) playSignalSound(direction);
+    },
+    [
+      timeframe,
+      operationalMode,
+      bankrollCfg,
+      soundEnabled,
+      broadcastSignalToExtension,
+      ensureSignalInHistory,
+    ]
+  );
+
+  // Synchronized clock + automatic entry scheduler in the selected timeframe.
   useEffect(() => {
-    const intervalMin = timeframe === "M1" ? 1 : timeframe === "M5" ? 5 : 15;
+    const intervalMin = getTimeframeMinutes(timeframe);
 
     const updateClock = () => {
       const offsetMs = totalClockOffsetRef.current;
@@ -1260,6 +1420,12 @@ export default function App() {
       setTargetHorarioVencimento(meta.horarioVencimento);
       setCurrentCandleKey(meta.candleKey);
 
+      if (!isRobotRunning) {
+        setSecondsRemaining(0);
+        setTimeLeftStr("00:00");
+        return;
+      }
+
       if (autoMode === "CICLO_5M_V4_V5") {
         const remMin = Math.floor(meta.secondsUntilEntry / 60);
         const remSec = meta.secondsUntilEntry % 60;
@@ -1268,19 +1434,18 @@ export default function App() {
           `${String(remMin).padStart(2, "0")}:${String(remSec).padStart(2, "0")}`
         );
 
-        if (!autoCapture || !isStreamConnected || isAnalyzing) {
-          return;
-        }
+        if (!autoCapture) return;
 
-        // Trigger once per 5m block right near the end of the 4th M1 candle (min % 5 === 3)
-        if (
+        const shouldPrepareEntry =
           meta.cycleCandleIndex === 4 &&
           meta.m1SecondsRemaining <= triggerSeconds &&
           meta.m1SecondsRemaining > 0 &&
-          lastAutoCandleSlotRef.current !== meta.slotIndex
-        ) {
+          lastAutoCandleSlotRef.current !== meta.slotIndex;
+
+        if (shouldPrepareEntry) {
           lastAutoCandleSlotRef.current = meta.slotIndex;
-          captureFromStream();
+          prepareAutomaticCycleEntry(meta);
+          if (isStreamConnected && !isAnalyzing) captureFromStream();
         }
         return;
       }
@@ -1297,9 +1462,7 @@ export default function App() {
         `${String(remMin).padStart(2, "0")}:${String(remSec).padStart(2, "0")}`
       );
 
-      if (!autoCapture || !isStreamConnected || isAnalyzing) {
-        return;
-      }
+      if (!autoCapture || !isStreamConnected || isAnalyzing) return;
 
       if (autoMode === "VELA") {
         const candleSlot = Math.floor(now.getTime() / (intervalMin * 60 * 1000));
@@ -1320,9 +1483,7 @@ export default function App() {
         );
         setNextContinuousIn(remainingSec);
 
-        if (elapsedMs >= periodMs) {
-          captureFromStream();
-        }
+        if (elapsedMs >= periodMs) captureFromStream();
       }
     };
 
@@ -1333,10 +1494,12 @@ export default function App() {
     timeframe,
     autoCapture,
     autoMode,
+    isRobotRunning,
     isStreamConnected,
     triggerSeconds,
     isAnalyzing,
     captureFromStream,
+    prepareAutomaticCycleEntry,
   ]);
 
   // Automatic visual WIN/LOSS/EMPATE verification at real 5m expiration when screen mirroring is active
@@ -1426,53 +1589,6 @@ export default function App() {
     );
   }, []);
 
-  const handleConfirmEntry = useCallback(
-    (candleKey: string) => {
-      const nextConfirmed = !confirmedCandleKeys[candleKey];
-      setConfirmedCandleKeys((prev) => ({
-        ...prev,
-        [candleKey]: nextConfirmed,
-      }));
-
-      if (
-        currentSignal &&
-        currentSignal.candleKey === candleKey &&
-        (currentSignal.sinal === "COMPRA" || currentSignal.sinal === "VENDA")
-      ) {
-        if (nextConfirmed) {
-          const meta = getTargetMeta(
-            currentSignal.timeframe,
-            autoMode,
-            totalClockOffsetRef.current
-          );
-          const executeAtMs = currentSignal.executeAtMs || meta.executeAtMs;
-          const expirationAtMs =
-            currentSignal.expirationAtMs || meta.expirationAtMs;
-          const armedSignal: TradeSignal = {
-            ...currentSignal,
-            executeAtMs,
-            expirationAtMs,
-          };
-          setCurrentSignal(armedSignal);
-          ensureSignalInHistory(armedSignal);
-          broadcastSignalToExtension(armedSignal, executeAtMs, expirationAtMs, true);
-        } else {
-          window.postMessage(
-            { source: "ORBIT_TRADER_APP", type: "CANCEL_SCHEDULED_SIGNAL" },
-            window.location.origin
-          );
-        }
-      }
-    },
-    [
-      confirmedCandleKeys,
-      currentSignal,
-      autoMode,
-      broadcastSignalToExtension,
-      ensureSignalInHistory,
-    ]
-  );
-
   const activeCandleSignal = useMemo(() => {
     if (!currentSignal) return null;
     if (currentSignal.sinal !== "COMPRA" && currentSignal.sinal !== "VENDA") {
@@ -1526,7 +1642,7 @@ export default function App() {
       }),
       horarioEntrada,
       horarioVencimento,
-      timeframe: autoMode === "CICLO_5M_V4_V5" ? "M5" : timeframe,
+      timeframe: timeframe,
       operationalMode,
       sinal: direction,
       setupIdeal: true,
@@ -1538,8 +1654,8 @@ export default function App() {
           : "4 velas M1 + RET e REV (+9.5) + FE Venda (Simulação)",
       motivo:
         direction === "COMPRA"
-          ? "Ciclo 4ª→5ª vela: hipótese compradora para vencimento em 5 minutos."
-          : "Ciclo 4ª→5ª vela: hipótese vendedora para vencimento em 5 minutos.",
+          ? `Ciclo 4ª→5ª vela: hipótese compradora para vencimento em ${timeframe}.`
+          : `Ciclo 4ª→5ª vela: hipótese vendedora para vencimento em ${timeframe}.`,
       ativo: "EUR/USD OTC",
       precoAtual: "1.08425",
       precoReferencia: "1.08425",
@@ -1562,8 +1678,8 @@ export default function App() {
             : "Extremo Superior (+9.5 / +10)",
         retRevLeitura:
           direction === "COMPRA"
-            ? "Candle esticado abaixo da média MBA(5) na 4ª vela M1."
-            : "Candle esticado acima da média MBA(5) na 4ª vela M1.",
+            ? `Candle esticado abaixo da média MBA(5) na 4ª vela ${timeframe}.`
+            : `Candle esticado acima da média MBA(5) na 4ª vela ${timeframe}.`,
         feStatus: direction,
         feGatilho:
           direction === "COMPRA"
@@ -1574,8 +1690,8 @@ export default function App() {
             ? "Buffer 1 cruzou acima do Buffer 2 (EMA 6) com força compradora."
             : "Buffer 1 cruzou abaixo do Buffer 2 (EMA 6) com força vendedora.",
         confluencia:
-          "Hipótese técnica registrada na 4ª vela para acompanhamento na 5ª vela e vencimento em 5m.",
-        filtroQualidade: "Modo Operacional 5m · Simulação",
+          `Hipótese técnica registrada na 4ª vela para acompanhamento na 5ª vela e vencimento em ${timeframe}.`,
+        filtroQualidade: `Modo Operacional ${timeframe} · Simulação`,
         classificacaoFinal:
           direction === "COMPRA" ? "SINAL IDEAL COMPRA" : "SINAL IDEAL VENDA",
       },
@@ -1681,11 +1797,11 @@ export default function App() {
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
             <span className="font-medium text-slate-200">
               {autoMode === "CICLO_5M_V4_V5"
-                ? "Ciclo 5m (4ª → 5ª vela) · Vencimento 5m"
+                ? `Ciclo ${timeframe} (4ª → 5ª vela) · Vencimento ${timeframe}`
                 : "Estratégia RET e REV + FE"}
             </span>
             <span aria-hidden="true">·</span>
-            <span>M1 (4 velas) + M5/M15 + RET e REV / FE</span>
+            <span>{timeframe} (4 velas) + contexto visível + RET e REV / FE</span>
             <span aria-hidden="true">·</span>
             <span>
               {autoMode === "CICLO_5M_V4_V5"
@@ -1705,7 +1821,7 @@ export default function App() {
                 <button
                   key={tf}
                   type="button"
-                  onClick={() => setTimeframe(tf)}
+                  onClick={() => handleTimeframeChange(tf)}
                   className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     timeframe === tf
                       ? "bg-emerald-500 text-slate-950"
@@ -1734,7 +1850,7 @@ export default function App() {
                 className="bg-transparent text-slate-100 font-semibold focus:outline-none cursor-pointer"
               >
                 <option value="CICLO_5M_V4_V5" className="bg-[#0e1525] text-white">
-                  Ciclo 5m (4ª → 5ª vela)
+                  Ciclo {timeframe} (4ª → 5ª vela)
                 </option>
                 <option value="VELA" className="bg-[#0e1525] text-white">
                   Todas as velas (Seletivo)
@@ -1824,15 +1940,13 @@ export default function App() {
               targetHorarioEntrada={targetHorarioEntrada}
               targetHorarioVencimento={targetHorarioVencimento}
               isStreamConnected={isStreamConnected}
+              isRobotRunning={isRobotRunning}
+              isExtensionConnected={extensionConnected}
               isAnalyzing={isAnalyzing}
               nextContinuousIn={nextContinuousIn}
               activeCandleSignal={activeCandleSignal}
               isWaitingSignal={currentSignal?.sinal === "AGUARDAR"}
-              onConfirmEntry={handleConfirmEntry}
-              isEntryConfirmed={Boolean(
-                activeCandleSignal &&
-                  confirmedCandleKeys[activeCandleSignal.candleKey]
-              )}
+              onToggleRobot={handleToggleRobot}
             />
 
             {/* AUTOMATIC BANKROLL / STAKE MANAGER */}
@@ -2056,7 +2170,7 @@ export default function App() {
                   <label className="flex items-center justify-between bg-[#090d16] border border-slate-800 px-3.5 py-2.5 rounded-lg cursor-pointer">
                     <span className="text-xs text-slate-300">
                       {autoMode === "CICLO_5M_V4_V5"
-                        ? `Avaliar na 4ª vela M1 (${triggerSeconds}s antes da 5ª)`
+                        ? `Avaliar na 4ª vela ${timeframe} (${triggerSeconds}s antes da 5ª)`
                         : autoMode === "VELA"
                         ? `Monitorar fechamento (${triggerSeconds}s antes)`
                         : `Varredura contínua (a cada ${autoMode === "30S" ? "30s" : "60s"})`}
@@ -2328,11 +2442,11 @@ export default function App() {
               secondsRemaining={secondsRemaining}
               triggerSeconds={triggerSeconds}
               operationalMode={operationalMode}
+              timeframe={timeframe}
               isAnalyzing={isAnalyzing}
               isStreamConnected={isStreamConnected}
+              isRobotRunning={isRobotRunning}
               displayCaptureBlocked={displayCaptureBlocked}
-              confirmedCandleKeys={confirmedCandleKeys}
-              onConfirmEntry={handleConfirmEntry}
               onMarkResult={markTradeResult}
               onConnectTab={connectBrokerTab}
               onCaptureNow={captureFromStream}
@@ -2342,6 +2456,7 @@ export default function App() {
             <HistoryLedger
               history={history}
               currency={bankrollCfg.currency}
+              timeframe={timeframe}
               onMarkResult={markTradeResult}
               onClearHistory={() => setHistory([])}
             />
@@ -2351,7 +2466,7 @@ export default function App() {
         {/* OPERATIONAL DISCIPLINE RULES */}
         <section
           id="regras"
-          aria-label="Regras operacionais de vencimento de 5 minutos"
+          aria-label="Regras operacionais do ciclo no tempo selecionado"
           className="border-t border-slate-800/80 pt-6 pb-4 grid grid-cols-1 md:grid-cols-3 gap-6"
         >
           <div className="space-y-1.5">
@@ -2359,17 +2474,17 @@ export default function App() {
               01. Ciclo 4ª → 5ª Vela (M1 / M5 / M15)
             </h4>
             <p className="text-xs text-slate-400 leading-relaxed">
-              Na 4ª vela de M1, o motor lê 4 candles fechados + contexto M5/M15
-              e RET e REV + FE, registrando a hipótese antes da abertura da 5ª vela.
+              Na 4ª vela de {timeframe}, o motor lê o contexto visível e registra
+              a direção antes da entrada automática na abertura da 5ª vela.
             </p>
           </div>
           <div className="space-y-1.5">
             <h4 className="font-display text-sm font-semibold text-white">
-              02. Horizonte e Vencimento Real de 5m
+              02. Vencimento no Tempo Escolhido ({timeframe})
             </h4>
             <p className="text-xs text-slate-400 leading-relaxed">
-              O ciclo das 5 velas não se confunde com o vencimento: cada entrada
-              é validada em 5 minutos reais sincronizados, registrando preços e atrasos.
+              M1 conta velas de 1 minuto, M5 de 5 minutos e M15 de 15 minutos.
+              Cada entrada vence no mesmo tempo selecionado, com relógio sincronizado.
             </p>
           </div>
           <div className="space-y-1.5">
