@@ -267,12 +267,12 @@ export const app = createShimApp();
       }
 
       const { imageDataUrl, timeframe, operationalMode } = req.body ?? {};
-      const validTimeframe = timeframe === "M15" ? "M15" : timeframe === "M5" ? "M5" : null;
+      const validTimeframe = timeframe === "M15" ? "M15" : timeframe === "M5" ? "M5" : timeframe === "M1" ? "M1" : null;
       const validOpMode: "OPERACIONAL_V4_V5" | "SELETIVO" =
         operationalMode === "OPERACIONAL_V4_V5" ? "OPERACIONAL_V4_V5" : "SELETIVO";
       if (!validTimeframe) {
         return res.status(400).json({
-          error: "Timeframe inválido. Selecione M5 ou M15.",
+          error: "Timeframe inválido. Selecione M1, M5 ou M15.",
         });
       }
 
@@ -447,12 +447,12 @@ Não force entrada: se não for um ponto ideal com os dois critérios concordand
       }
 
       const { imageDataUrl, timeframe, candleNumero, previousCandles, lockedSignal, operationalMode } = req.body ?? {};
-      const validTimeframe = timeframe === "M15" ? "M15" : timeframe === "M5" ? "M5" : null;
+      const validTimeframe = timeframe === "M15" ? "M15" : timeframe === "M5" ? "M5" : timeframe === "M1" ? "M1" : null;
       const validOpMode: "OPERACIONAL_V4_V5" | "SELETIVO" =
         operationalMode === "OPERACIONAL_V4_V5" ? "OPERACIONAL_V4_V5" : "SELETIVO";
       if (!validTimeframe) {
         return res.status(400).json({
-          error: "Timeframe inválido. Selecione M5 ou M15.",
+          error: "Timeframe inválido. Selecione M1, M5 ou M15.",
         });
       }
 
@@ -710,7 +710,7 @@ Seja direto e conciso: no máximo 1 frase curta (até 20 palavras) por campo.${m
         sinal,
         operationalMode,
       } = req.body ?? {};
-      const validTimeframe = timeframe === "M15" ? "M15" : timeframe === "M5" ? "M5" : null;
+      const validTimeframe = timeframe === "M15" ? "M15" : timeframe === "M5" ? "M5" : timeframe === "M1" ? "M1" : null;
       const validSignal = sinal === "COMPRA" || sinal === "VENDA" ? sinal : null;
       const isCycle5m = operationalMode === "OPERACIONAL_V4_V5";
       if (!validTimeframe || !validSignal) {

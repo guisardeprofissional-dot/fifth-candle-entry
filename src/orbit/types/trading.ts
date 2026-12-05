@@ -1,5 +1,5 @@
 // @ts-nocheck -- imported verbatim from the original project
-export type Timeframe = "M5" | "M15";
+export type Timeframe = "M1" | "M5" | "M15";
 
 export type SignalDirection = "COMPRA" | "VENDA" | "AGUARDAR";
 

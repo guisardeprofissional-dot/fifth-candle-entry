@@ -42,7 +42,7 @@ export function CandleTimer({
   isEntryConfirmed,
 }: CandleTimerProps) {
   const isCycle5m = autoMode === "CICLO_5M_V4_V5";
-  const totalCandleSeconds = isCycle5m ? 300 : timeframe === "M5" ? 300 : 900;
+  const totalCandleSeconds = isCycle5m ? 300 : timeframe === "M1" ? 60 : timeframe === "M5" ? 300 : 900;
   const effectiveWindowSeconds = isCycle5m ? m1SecondsRemaining : secondsRemaining;
   const isInTriggerWindow = isCycle5m
     ? cycleCandleIndex === 4 && m1SecondsRemaining <= triggerSeconds
@@ -148,7 +148,7 @@ export function CandleTimer({
             <>
               <span>Expiração: </span>
               <strong className="text-slate-200 font-semibold">
-                {timeframe === "M5" ? "5 minutos" : "15 minutos"}
+                {timeframe === "M1" ? "1 minuto" : timeframe === "M5" ? "5 minutos" : "15 minutos"}
               </strong>
             </>
           )}

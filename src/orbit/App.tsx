@@ -117,7 +117,7 @@ function getTargetMeta(
     return getCycle5mState(totalClockOffsetMs);
   }
 
-  const intervalMin = timeframe === "M5" ? 5 : 15;
+  const intervalMin = timeframe === "M1" ? 1 : timeframe === "M5" ? 5 : 15;
   const syncedNowMs = Date.now() + totalClockOffsetMs;
   const syncedNow = new Date(syncedNowMs);
   const next = new Date(syncedNow);
@@ -1249,7 +1249,7 @@ export default function App() {
 
   // Synchronized clock + Automatic capture scheduler (5m cycle 4th->5th candle or selective mode)
   useEffect(() => {
-    const intervalMin = timeframe === "M5" ? 5 : 15;
+    const intervalMin = timeframe === "M1" ? 1 : timeframe === "M5" ? 5 : 15;
 
     const updateClock = () => {
       const offsetMs = totalClockOffsetRef.current;
@@ -1701,7 +1701,7 @@ export default function App() {
               aria-label="Selecionar timeframe"
               className="flex items-center gap-1 p-1 rounded-lg bg-[#0e1525] border border-slate-800"
             >
-              {(["M5", "M15"] as const).map((tf) => (
+              {(["M1", "M5", "M15"] as const).map((tf) => (
                 <button
                   key={tf}
                   type="button"
@@ -1712,7 +1712,7 @@ export default function App() {
                       : "text-slate-400 hover:text-white"
                   }`}
                 >
-                  {tf} ({tf === "M5" ? "5m" : "15m"})
+                  {tf} ({tf === "M1" ? "1m" : tf === "M5" ? "5m" : "15m"})
                 </button>
               ))}
             </div>
