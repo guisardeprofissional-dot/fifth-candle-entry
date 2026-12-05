@@ -65,18 +65,24 @@ function formatClock(ms: number): string {
   });
 }
 
+// Synced-time ms of the first full M1 candle after the operation was started (null = not started).
+let cycleAnchorSyncedMs: number | null = null;
+export function startCycleAnchor(totalClockOffsetMs = 0) {
+  const syncedNowMs = Date.now() + totalClockOffsetMs;
+  cycleAnchorSyncedMs = Math.ceil(syncedNowMs / 60000) * 60000;
+}
+
 function getCycle5mState(totalClockOffsetMs = 0): TargetCandleMeta {
   const syncedNowMs = Date.now() + totalClockOffsetMs;
   const syncedNow = new Date(syncedNowMs);
-  const min = syncedNow.getMinutes();
   const sec = syncedNow.getSeconds();
-  const cycleCandleIndex = (min % 5) + 1;
   const m1SecondsRemaining = 59 - sec;
-
-  const blockStart = new Date(syncedNow);
-  blockStart.setMinutes(Math.floor(min / 5) * 5, 0, 0);
-
-  const entryInCurrentBlockMs = blockStart.getTime() + 4 * 60 * 1000;
+  const anchor = cycleAnchorSyncedMs ?? Math.ceil(syncedNowMs / 60000) * 60000;
+  const elapsedMin = Math.floor((syncedNowMs - anchor) / 60000);
+  // Before the first full candle starts we are in the partial "candle 0": show as waiting for candle 1.
+  const cycleCandleIndex = elapsedMin < 0 ? 0 : (elapsedMin % 5) + 1;
+  const blockStartMs = elapsedMin < 0 ? anchor : anchor + Math.floor(elapsedMin / 5) * 5 * 60000;
+  const entryInCurrentBlockMs = blockStartMs + 4 * 60 * 1000;
   const targetEntrySyncedMs =
     syncedNowMs < entryInCurrentBlockMs
       ? entryInCurrentBlockMs
@@ -251,7 +257,13 @@ export default function App() {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [autoCapture, setAutoCapture] = useState(true);
   const [autoMode, setAutoMode] = useState<AutoCaptureMode>("CICLO_5M_V4_V5");
-  const [triggerSeconds, setTriggerSeconds] = useState(7);
+  const [triggerSeconds, setTriggerSeconds] = useState(() => {
+    const saved = Number(localStorage.getItem("orbit_trigger_seconds"));
+    return Number.isFinite(saved) && saved > 0 ? saved : 7;
+  });
+  useEffect(() => {
+    localStorage.setItem("orbit_trigger_seconds", String(triggerSeconds));
+  }, [triggerSeconds]);
   const [nextContinuousIn, setNextContinuousIn] = useState(30);
   const operationalMode: OperationalMode =
     autoMode === "CICLO_5M_V4_V5" ? "OPERACIONAL_V4_V5" : "SELETIVO";
@@ -351,6 +363,7 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const lastAutoCandleSlotRef = useRef<number>(-1);
+  const lastForcedDirectionRef = useRef<"COMPRA" | "VENDA">("COMPRA");
   const lastContinuousScanAtRef = useRef<number>(0);
   const historyRef = useRef<TradeSignal[]>(history);
   historyRef.current = history;
@@ -742,15 +755,49 @@ export default function App() {
 
         // Stage 1: Fast evaluation (~1-3s)
         try {
-          const quick = await fetchJsonWithTimeout<QuickSignalResponse>(
-            "/api/quick-signal",
-            {
-              imageDataUrl: optimizedImage,
-              timeframe: effectiveTimeframe,
-              operationalMode,
-            },
-            15000
-          );
+          let quick: QuickSignalResponse;
+          try {
+            quick = await fetchJsonWithTimeout<QuickSignalResponse>(
+              "/api/quick-signal",
+              {
+                imageDataUrl: optimizedImage,
+                timeframe: effectiveTimeframe,
+                operationalMode,
+              },
+              15000
+            );
+          } catch (quickErr) {
+            if (autoMode !== "CICLO_5M_V4_V5") throw quickErr;
+            // Cycle mode always enters on the 5th candle, even when the analysis is unavailable.
+            quick = {
+              sinal: lastForcedDirectionRef.current,
+              setupIdeal: false,
+              retRevStatus: "NEUTRO",
+              feStatus: "NEUTRO",
+              chancePositivo: 55,
+              confianca: "55%",
+              zona: "Não visível",
+              motivo: "Entrada obrigatória da 5ª vela (análise indisponível no momento).",
+              ativo: "Não identificado",
+              precoAtual: "Não visível",
+              taxaEntrada: "Não visível",
+              payout: "Não visível",
+            } as QuickSignalResponse;
+          }
+          if (autoMode === "CICLO_5M_V4_V5" && quick.sinal !== "COMPRA" && quick.sinal !== "VENDA") {
+            quick = {
+              ...quick,
+              sinal:
+                quick.feStatus === "VENDA" || quick.retRevStatus === "VENDA"
+                  ? "VENDA"
+                  : quick.feStatus === "COMPRA" || quick.retRevStatus === "COMPRA"
+                  ? "COMPRA"
+                  : lastForcedDirectionRef.current,
+            };
+          }
+          if (quick.sinal === "COMPRA" || quick.sinal === "VENDA") {
+            lastForcedDirectionRef.current = quick.sinal;
+          }
 
           const atrasoProcessamentoMs = Date.now() - captureStartedAtMs;
           const sinal: SignalDirection =
@@ -1117,6 +1164,8 @@ export default function App() {
         await videoRef.current.play();
       }
 
+      startCycleAnchor(totalClockOffsetRef.current);
+      lastAutoCandleSlotRef.current = -1;
       setIsStreamConnected(true);
       setAutoCapture(true);
       setErrorMsg("");
@@ -1705,6 +1754,15 @@ export default function App() {
                   onChange={(e) => setTriggerSeconds(Number(e.target.value))}
                   className="bg-transparent text-emerald-400 font-mono font-semibold focus:outline-none cursor-pointer pl-1 border-l border-slate-800"
                 >
+                  <option value={1} className="bg-[#0e1525] text-white">
+                    1s antes
+                  </option>
+                  <option value={2} className="bg-[#0e1525] text-white">
+                    2s antes
+                  </option>
+                  <option value={3} className="bg-[#0e1525] text-white">
+                    3s antes
+                  </option>
                   <option value={5} className="bg-[#0e1525] text-white">
                     5s antes
                   </option>
