@@ -171,13 +171,11 @@ export function CandleTimer({
                 key={step}
                 className={`rounded-md px-1.5 py-1 text-center text-[10px] font-mono font-semibold border transition-colors ${
                   isCurrent
-                    ? step === 4
-                      ? "bg-amber-500/20 border-amber-400 text-amber-200"
-                      : step === 5
-                      ? "bg-emerald-500/20 border-emerald-400 text-emerald-200"
-                      : "bg-slate-800 border-slate-500 text-white"
+                    ? step === 5
+                      ? "bg-emerald-500 border-emerald-300 text-white animate-pulse"
+                      : "bg-red-600/80 border-red-400 text-white"
                     : isPast
-                    ? "bg-emerald-950/30 border-emerald-500/30 text-emerald-400"
+                    ? "bg-emerald-600/80 border-emerald-400 text-white"
                     : "bg-[#090d16] border-slate-800 text-slate-500"
                 }`}
               >
