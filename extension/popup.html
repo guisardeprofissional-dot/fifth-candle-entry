@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Orbit Trader Executor</title>
+    <style>
+      body {
+        width: 320px;
+        margin: 0;
+        padding: 16px;
+        background: #090d16;
+        color: #f1f5f9;
+        font-family: system-ui, -apple-system, sans-serif;
+        font-size: 13px;
+      }
+      h1 {
+        margin: 0 0 4px 0;
+        font-size: 15px;
+        color: #fff;
+      }
+      .sub {
+        color: #94a3b8;
+        font-size: 11px;
+        margin: 0 0 14px 0;
+      }
+      .card {
+        background: #0e1525;
+        border: 1px solid #1e293b;
+        border-radius: 10px;
+        padding: 12px;
+        margin-bottom: 10px;
+      }
+      label.row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        cursor: pointer;
+        padding: 6px 0;
+      }
+      input[type="checkbox"] {
+        width: 16px;
+        height: 16px;
+        accent-color: #10b981;
+      }
+      input[type="number"] {
+        width: 64px;
+        background: #090d16;
+        border: 1px solid #334155;
+        border-radius: 6px;
+        color: #fff;
+        padding: 4px 8px;
+        font-family: monospace;
+      }
+      .btn-test {
+        width: 100%;
+        padding: 9px 12px;
+        border: 0;
+        border-radius: 8px;
+        background: #10b981;
+        color: #020617;
+        font-weight: 700;
+        font-size: 12px;
+        cursor: pointer;
+        margin-bottom: 10px;
+      }
+      .btn-test:hover {
+        background: #34d399;
+      }
+      .btn-test:disabled {
+        opacity: 0.6;
+        cursor: wait;
+      }
+      .status-title {
+        font-size: 11px;
+        color: #94a3b8;
+        margin-bottom: 4px;
+      }
+      #status-text {
+        color: #34d399;
+        font-size: 12px;
+        line-height: 1.4;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Orbit Trader Executor</h1>
+    <p class="sub">v1.3.1 · Ciclo 4ª→5ª vela · Vencimento 5m · Sincronizado</p>
+
+    <div class="card">
+      <label class="row">
+        <span>Auto-execução ligada</span>
+        <input id="opt-enabled" type="checkbox" />
+      </label>
+      <label class="row">
+        <span>Modo Demo Seguro (só QT Demo)</span>
+        <input id="opt-demo" type="checkbox" />
+      </label>
+      <label class="row">
+        <span>Executar no botão Simulação</span>
+        <input id="opt-sim" type="checkbox" />
+      </label>
+      <label class="row">
+        <span>Payout mínimo (%)</span>
+        <input id="opt-payout" type="number" min="0" max="99" />
+      </label>
+    </div>
+
+    <button id="btn-test-click" type="button" class="btn-test">
+      Testar Clique Agora (QT Demo)
+    </button>
+
+    <div class="card">
+      <div class="status-title">Último evento</div>
+      <div id="status-text">Carregando...</div>
+    </div>
+
+    <script src="popup.js"></script>
+  </body>
+</html>
