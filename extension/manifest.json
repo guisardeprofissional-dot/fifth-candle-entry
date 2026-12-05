@@ -25,6 +25,8 @@
   "content_scripts": [
     {
       "matches": [
+        "https://*.lovable.app/*",
+        "https://*.lovableproject.com/*",
         "https://*.run.app/*",
         "https://*.ai.studio/*",
         "https://*.usercontent.goog/*",

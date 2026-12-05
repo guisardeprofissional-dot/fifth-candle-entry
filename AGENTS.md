@@ -28,3 +28,5 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+# AGENTS
+- Orbit Trader code in src/orbit is imported verbatim (ts-nocheck); original Express API runs via src/lib/express-shim.server.ts behind src/routes/api/*. Why: keep source unchanged.
