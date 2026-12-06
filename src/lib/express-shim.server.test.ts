@@ -10,7 +10,10 @@ describe("createShimApp", () => {
 
   it("passes parsed JSON objects to POST handlers", async () => {
     const app = createShimApp();
-    const handler = vi.fn((_req, res) => res.json({ ok: true }));
+    const handler = vi.fn(
+      (_req: { body: unknown }, res: { json(data: unknown): unknown }) =>
+        res.json({ ok: true }),
+    );
     app.post("/echo", handler);
 
     const response = await app.handle(
@@ -30,7 +33,10 @@ describe("createShimApp", () => {
 
   it("rejects malformed JSON instead of silently replacing it with an empty object", async () => {
     const app = createShimApp();
-    const handler = vi.fn((_req, res) => res.json({ ok: true }));
+    const handler = vi.fn(
+      (_req: { body: unknown }, res: { json(data: unknown): unknown }) =>
+        res.json({ ok: true }),
+    );
     app.post("/echo", handler);
 
     const response = await app.handle(
@@ -52,7 +58,10 @@ describe("createShimApp", () => {
 
   it("rejects non-object JSON bodies", async () => {
     const app = createShimApp();
-    const handler = vi.fn((_req, res) => res.json({ ok: true }));
+    const handler = vi.fn(
+      (_req: { body: unknown }, res: { json(data: unknown): unknown }) =>
+        res.json({ ok: true }),
+    );
     app.post("/echo", handler);
 
     const response = await app.handle(
