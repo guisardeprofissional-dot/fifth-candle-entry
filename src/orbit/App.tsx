@@ -378,6 +378,7 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const lastAutoCandleSlotRef = useRef<number>(-1);
+  const lastAnalysisSlotRef = useRef<number>(-1);
   const isRobotRunningRef = useRef(isRobotRunning);
   isRobotRunningRef.current = isRobotRunning;
   const timeframeRef = useRef(timeframe);
@@ -1436,6 +1437,20 @@ export default function App() {
 
         if (!autoCapture) return;
 
+        // Read the chart ~20s before V4 closes so the AI decides COMPRA/VENDA before V5.
+        const ANALYSIS_LEAD_SECONDS = 20;
+        if (
+          meta.cycleCandleIndex === 4 &&
+          meta.m1SecondsRemaining <= ANALYSIS_LEAD_SECONDS &&
+          meta.m1SecondsRemaining > triggerSeconds + 1 &&
+          lastAnalysisSlotRef.current !== meta.slotIndex &&
+          isStreamConnected &&
+          !isAnalyzing
+        ) {
+          lastAnalysisSlotRef.current = meta.slotIndex;
+          captureFromStream();
+        }
+
         const shouldPrepareEntry =
           meta.cycleCandleIndex === 4 &&
           meta.m1SecondsRemaining <= triggerSeconds &&
@@ -1445,7 +1460,14 @@ export default function App() {
         if (shouldPrepareEntry) {
           lastAutoCandleSlotRef.current = meta.slotIndex;
           prepareAutomaticCycleEntry(meta);
-          if (isStreamConnected && !isAnalyzing) captureFromStream();
+          if (
+            lastAnalysisSlotRef.current !== meta.slotIndex &&
+            isStreamConnected &&
+            !isAnalyzing
+          ) {
+            lastAnalysisSlotRef.current = meta.slotIndex;
+            captureFromStream();
+          }
         }
         return;
       }

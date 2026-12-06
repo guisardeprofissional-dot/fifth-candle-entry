@@ -19,7 +19,8 @@ const EXTENSION_SOURCES: Record<string, string> = {
   "popup.js": extPopupJs,
   "README.txt": extReadme,
 };
-import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
+import { ThinkingLevel, Type } from "@google/genai";
+import { createGatewayGenAI } from "./ai-vision.server";
 
 
 const EXTENSION_FILES = [
@@ -259,13 +260,6 @@ export const app = createShimApp();
 
   app.post("/api/quick-signal", async (req, res) => {
     try {
-      const apiKey = process.env.GEMINI_API_KEY;
-      if (!apiKey) {
-        return res.status(500).json({
-          error: "Chave GEMINI_API_KEY não configurada no servidor. Verifique o painel Settings > Secrets.",
-        });
-      }
-
       const { imageDataUrl, timeframe, operationalMode } = req.body ?? {};
       const validTimeframe = timeframe === "M15" ? "M15" : timeframe === "M5" ? "M5" : timeframe === "M1" ? "M1" : null;
       const validOpMode: "OPERACIONAL_V4_V5" | "SELETIVO" =
@@ -283,14 +277,7 @@ export const app = createShimApp();
         });
       }
 
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          headers: {
-            "User-Agent": "aistudio-build",
-          },
-        },
-      });
+      const ai = createGatewayGenAI();
 
       const quickPrompt =
         validOpMode === "OPERACIONAL_V4_V5"
@@ -439,13 +426,6 @@ Não force entrada: se não for um ponto ideal com os dois critérios concordand
 
   app.post("/api/analyze-chart", async (req, res) => {
     try {
-      const apiKey = process.env.GEMINI_API_KEY;
-      if (!apiKey) {
-        return res.status(500).json({
-          error: "Chave GEMINI_API_KEY não configurada no servidor. Verifique o painel Settings > Secrets.",
-        });
-      }
-
       const { imageDataUrl, timeframe, candleNumero, previousCandles, lockedSignal, operationalMode } = req.body ?? {};
       const validTimeframe = timeframe === "M15" ? "M15" : timeframe === "M5" ? "M5" : timeframe === "M1" ? "M1" : null;
       const validOpMode: "OPERACIONAL_V4_V5" | "SELETIVO" =
@@ -469,14 +449,7 @@ Não force entrada: se não for um ponto ideal com os dois critérios concordand
           : 1;
       const historySummary = formatPreviousContext(previousCandles);
 
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          headers: {
-            "User-Agent": "aistudio-build",
-          },
-        },
-      });
+      const ai = createGatewayGenAI();
 
       const lockInstruction =
         lockedSignal === "COMPRA" || lockedSignal === "VENDA" || lockedSignal === "AGUARDAR"
@@ -694,13 +667,6 @@ Seja direto e conciso: no máximo 1 frase curta (até 20 palavras) por campo.${m
 
   app.post("/api/verify-candle-result", async (req, res) => {
     try {
-      const apiKey = process.env.GEMINI_API_KEY;
-      if (!apiKey) {
-        return res.status(500).json({
-          error: "Chave GEMINI_API_KEY não configurada.",
-        });
-      }
-
       const {
         imageDataUrl,
         timeframe,
@@ -722,12 +688,7 @@ Seja direto e conciso: no máximo 1 frase curta (até 20 palavras) por campo.${m
         return res.status(400).json({ error: "Imagem inválida." });
       }
 
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          headers: { "User-Agent": "aistudio-build" },
-        },
-      });
+      const ai = createGatewayGenAI();
 
       const refPriceNum = parseFloat(String(precoReferencia ?? "").replace(/[^\d.-]/g, ""));
       const hasRefPrice = Number.isFinite(refPriceNum) && refPriceNum > 0;

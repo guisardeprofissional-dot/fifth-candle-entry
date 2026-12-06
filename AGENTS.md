@@ -30,3 +30,4 @@ use the editor.
 <!-- LOVABLE:END -->
 # AGENTS
 - Orbit Trader code in src/orbit is imported verbatim (ts-nocheck); original Express API runs via src/lib/express-shim.server.ts behind src/routes/api/*. Why: keep source unchanged.
+- Chart analysis calls the Lovable AI Gateway via src/lib/ai-vision.server.ts (createGatewayGenAI shim replacing GoogleGenAI). Why: no Gemini key needed; keeps ported code nearly verbatim.
