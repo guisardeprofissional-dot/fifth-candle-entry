@@ -37,6 +37,21 @@ export default tseslint.config(
       "@typescript-eslint/no-unused-vars": "off",
     },
   },
+  {
+    extends: [js.configs.recommended],
+    files: ["extension/**/*.js"],
+    languageOptions: {
+      ecmaVersion: "latest",
+      sourceType: "script",
+      globals: {
+        ...globals.browser,
+        chrome: "readonly",
+      },
+    },
+    rules: {
+      "no-unused-vars": "off",
+    },
+  },
   eslintPluginPrettier,
   {
     // Existing repository files have a large Prettier backlog. Keep it visible
