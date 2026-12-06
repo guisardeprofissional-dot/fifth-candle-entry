@@ -94,7 +94,7 @@ export function SignalCard({
 
   const signalMinutesMatch = currentSignal?.timeframe?.match(/^M(\d+)$/i);
   const signalMinutes = signalMinutesMatch
-    ? parseInt(signalMinutesMatch[1], 10)
+    ? parseInt(signalMinutesMatch[1] ?? "5", 10)
     : isAvalonMode
     ? avalonMinutes
     : 5;
