@@ -1,7 +1,7 @@
 # Relatório técnico de auditoria — Fifth Candle Entry
 
 Data da inspeção: 2026-12-06
-Escopo: leitura estática dos arquivos disponíveis na branch principal. Nenhum teste local, build, lint ou teste em navegador foi executado nesta inspeção.
+Escopo: leitura estática dos arquivos disponíveis no repositório, com alterações propostas isoladas em branch. Nenhum teste local, build, lint ou teste em navegador foi executado nesta inspeção.
 
 ## Resumo executivo
 
@@ -67,14 +67,14 @@ A configuração `eslint.config.js` aplica o bloco principal a arquivos `*.ts` e
 
 ## Plano de validação recomendado
 
-1. Instalar dependências com o lockfile existente e versão de Node documentada.
-2. Executar `npm run build`.
-3. Executar `npm run lint`.
-4. Executar `npm test`.
-5. Adicionar e executar testes de contrato para API e shim.
+1. Instalar dependências com `bun install --frozen-lockfile`, usando o `bun.lock` existente.
+2. Executar `bunx tsc --noEmit`.
+3. Executar `bun run lint`.
+4. Executar `bun run test`.
+5. Executar `bun run build`.
 6. Validar manifesto MV3 e consistência entre arquivos empacotados.
 7. Testar bridge em página local isolada com mensagens válidas, inválidas e origem inesperada.
-8. Fazer teste de instalação/atualização da extensão em ambiente de demonstração isolado.
+8. Fazer teste de instalação/atualização da extensão em ambiente isolado.
 9. Registrar resultados, versões, logs e limitações antes de aprovar release.
 
 ## Limitações desta auditoria
@@ -83,7 +83,7 @@ A configuração `eslint.config.js` aplica o bloco principal a arquivos `*.ts` e
 - Não foram verificados segredos ou configurações privadas do ambiente de deploy.
 - Não foi feita validação funcional de corretoras ou de execução de operações.
 - Não há evidência de que todas as funcionalidades estejam aprovadas.
-- Nenhum arquivo funcional foi excluído ou modificado nesta auditoria.
+- Nenhum arquivo foi excluído. O shim HTTP foi alterado na branch de auditoria; a branch principal permanece intocada.
 
 ## Status
 
