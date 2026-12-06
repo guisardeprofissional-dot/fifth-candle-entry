@@ -1,7 +1,7 @@
 # Relatório técnico de auditoria — Fifth Candle Entry
 
 Data da inspeção: 2026-12-06
-Escopo: leitura estática dos arquivos disponíveis no repositório, com alterações propostas isoladas em branch. Nenhum teste local, build, lint ou teste em navegador foi executado nesta inspeção.
+Escopo: leitura estática do repositório e validação automatizada em GitHub Actions na branch de auditoria. Não foi feito teste manual em navegador, nem validação funcional de corretoras.
 
 ## Resumo executivo
 
@@ -11,7 +11,8 @@ Foram identificados riscos de manutenção, validação de dados e segurança da
 
 ### A1 — Tipagem desativada em módulos centrais
 **Gravidade: alta para manutenção**
-Arquivos observados incluem `src/orbit/App.tsx` e `src/lib/orbit-api.server.ts`, além de componentes citados anteriormente (`CandleTimer`, `HistoryLedger`, `SignalCard`) com diretivas `@ts-nocheck`.
+Arquivos observados incluem `src/orbit/App.tsx`, `src/lib/orbit-api.server.ts`, `src/orbit/components/CandleTimer.tsx`, `HistoryLedger.tsx`, `SignalCard.tsx` e `src/orbit/utils/sound.ts`, todos com diretivas `@ts-nocheck`.
+**Status:** a regra ESLint agora reporta essas supressões como avisos. O `tsc --noEmit` passa, mas não valida erros dentro dos arquivos que desativam a checagem.
 **Recomendação:** remover a diretiva gradualmente, corrigindo os erros TypeScript por módulo e adicionando testes. Não remover em massa antes de compilar.
 
 ### A2 — Tipo Timeframe excessivamente amplo
@@ -32,7 +33,7 @@ Arquivos observados incluem `src/orbit/App.tsx` e `src/lib/orbit-api.server.ts`,
 ### A5 — Tratamento silencioso de JSON inválido no shim
 **Gravidade: média**
 `src/lib/express-shim.server.ts` substitui corpo POST inválido por `{}` ao capturar falha de `request.json()`.
-**Correção aplicada nesta branch:** o shim agora responde 400 para JSON malformado e para corpos que não sejam objetos JSON, sem chamar o handler. Foram adicionados testes para rota inexistente, POST válido, JSON malformado e corpo não-objeto. **Execução dos testes ainda pendente.**
+**Correção aplicada nesta branch:** o shim agora responde 400 para JSON malformado e para corpos que não sejam objetos JSON, sem chamar o handler. Foram adicionados testes para rota inexistente, POST válido, JSON malformado e corpo não-objeto. A suíte de CI passou com esses testes incluídos.
 
 ### A6 — Validação do payload de imagem
 **Gravidade: média**
@@ -46,13 +47,13 @@ Arquivos observados incluem `src/orbit/App.tsx` e `src/lib/orbit-api.server.ts`,
 
 ### A8 — Configuração de lint não verifica arquivos JavaScript da extensão
 **Gravidade: média**
-A configuração `eslint.config.js` aplica o bloco principal a arquivos `*.ts` e `*.tsx`; os scripts críticos da extensão são JavaScript.
-**Recomendação:** adicionar configuração ESLint específica para `extension/**/*.js`, com globals Chrome MV3 e regras compatíveis. Executar lint separadamente para garantir cobertura.
+A configuração `eslint.config.js` aplica as regras TypeScript/React a arquivos `*.ts` e `*.tsx`. Os arquivos JavaScript da extensão são percorridos pelo ESLint, mas não recebem ainda um conjunto próprio de regras de qualidade com os globals Chrome MV3.
+**Recomendação:** adicionar configuração ESLint específica para `extension/**/*.js`, com globals Chrome MV3 e regras compatíveis.
 
 ### A9 — Testes configurados, cobertura ainda não comprovada
 **Gravidade: alta para liberação**
-`package.json` define `build`, `lint` e `test`; `vitest.config.ts` aponta para testes em `src/**/*.{test,spec}.{ts,tsx}`. Foram adicionados testes para o shim HTTP e cálculos de ciclo existentes. Também foi criado `.github/workflows/ci.yml` para executar instalação congelada, lint, Vitest e build em Pull Requests. A API de workflows ainda não retornou uma execução para os commits desta branch; portanto, os testes não estão comprovados como aprovados.
-**Próxima ação:** obter os resultados do GitHub Actions e corrigir os erros que aparecerem antes de integrar.
+`package.json` define `build`, `lint` e `test`; `vitest.config.ts` aponta para testes em `src/**/*.{test,spec}.{ts,tsx}`. Foi criado `.github/workflows/ci.yml` com instalação congelada, `tsc --noEmit`, lint, Vitest e build. Na execução CI [47674364611](https://github.com/guisardeprofissional-dot/fifth-candle-entry/actions/runs/47674364611), instalação, TypeScript, lint, testes e build passaram; 5 arquivos de teste e 21 testes passaram. O lint concluiu com 607 avisos, principalmente formatação Prettier e supressões `@ts-nocheck`, que continuam como dívida técnica.
+**Limitação:** o TypeScript não verifica o interior dos seis arquivos com `@ts-nocheck`; a suíte não equivale a teste manual da extensão ou das rotas em produção.
 
 ### A10 — Estados padrão e configuração de extensão merecem revisão
 **Gravidade: média**
@@ -87,4 +88,4 @@ A configuração `eslint.config.js` aplica o bloco principal a arquivos `*.ts` e
 
 ## Status
 
-**Auditoria estática parcial concluída. Correção do shim implementada; testes do shim e do cálculo de ciclo adicionados; workflow de CI criado. Build, lint e testes ainda não foram executados/aprovados. Os módulos de execução da extensão e a lógica de sinais não foram alterados.**
+**Auditoria estática e primeira validação automatizada concluídas na branch de auditoria. Shim corrigido; testes adicionados; CI aprovado (TypeScript, lint, 21 testes e build). Permanecem 607 avisos de lint, seis arquivos com `@ts-nocheck`, revisão de segurança do bridge, cobertura JS específica da extensão e testes manuais/integrados. A estratégia de sinais e os módulos de execução em corretoras não foram alterados.**
