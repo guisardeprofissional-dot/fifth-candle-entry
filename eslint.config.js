@@ -20,6 +20,7 @@ export default tseslint.config(
     },
     rules: {
       ...reactHooks.configs.recommended.rules,
+      "@typescript-eslint/ban-ts-comment": "warn",
       "no-restricted-imports": [
         "error",
         {
@@ -42,7 +43,6 @@ export default tseslint.config(
     // as warnings while lint checks correctness; format new/changed files separately.
     rules: {
       "prettier/prettier": "warn",
-      "@typescript-eslint/ban-ts-comment": "warn",
     },
   },
 );
