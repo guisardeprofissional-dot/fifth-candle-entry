@@ -76,7 +76,7 @@ export function SignalCard({
 
   const chancePositivo = currentSignal ? currentSignal.chancePositivo : 0;
   const payoutNumeric = currentSignal
-    ? parseFloat(currentSignal.payout.replace(/[^\d.]/g, ""))
+    ? parseFloat((currentSignal.payout ?? "").replace(/[^\d.]/g, ""))
     : NaN;
   const lowPayoutWarning =
     isIdealTrade && !Number.isNaN(payoutNumeric) && payoutNumeric < 70;
