@@ -68,6 +68,7 @@
       url.includes("/demo") ||
       /QT\s*Demo/i.test(bodyText) ||
       /Demo\s*Account/i.test(bodyText) ||
+      /\bDEMO\b/.test(headerText) ||
       /Conta\s*Demo/i.test(bodyText)
     ) {
       return { isDemo: true, label: "Demo" };
@@ -159,6 +160,14 @@
 
   function triggerSafeClick(el) {
     const opts = { bubbles: true, cancelable: true, view: window };
+    const r = el.getBoundingClientRect();
+    const pt = { ...opts, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+    try {
+      el.dispatchEvent(new PointerEvent("pointerdown", { ...pt, pointerType: "mouse", isPrimary: true }));
+      el.dispatchEvent(new PointerEvent("pointerup", { ...pt, pointerType: "mouse", isPrimary: true }));
+    } catch {
+      // PointerEvent unsupported
+    }
     el.dispatchEvent(new MouseEvent("mouseover", opts));
     el.dispatchEvent(new MouseEvent("mousedown", opts));
     el.dispatchEvent(new MouseEvent("mouseup", opts));

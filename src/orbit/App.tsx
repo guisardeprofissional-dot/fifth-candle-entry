@@ -672,21 +672,21 @@ export default function App() {
   }, [extensionConnected, applyAutoTradeResult]);
 
   const isExtensionOutdated =
-    extensionConnected && extensionVersion !== "1.3.1";
+    extensionConnected && extensionVersion !== "1.3.2";
 
-  const testExtensionClick = useCallback(() => {
+  const testExtensionClick = useCallback((testDirection: "COMPRA" | "VENDA" = "COMPRA") => {
     if (!extensionConnected) {
       setExtensionStatusText(
         "Extensão ainda não detectada nesta aba. Baixe o ZIP atualizado, extraia e recarregue a extensão em chrome://extensions (depois dê F5 aqui)."
       );
       return;
     }
-    setExtensionStatusText("Enviando clique de teste (QT Demo) para a Pocket Option...");
+    setExtensionStatusText(`Enviando clique de teste de ${testDirection} (QT Demo) para a Pocket Option...`);
     window.postMessage(
       {
         source: "ORBIT_TRADER_APP",
         type: "TEST_EXTENSION_CLICK",
-        direction: "COMPRA",
+        direction: testDirection,
       },
       window.location.origin
     );
@@ -2287,7 +2287,7 @@ export default function App() {
                 <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200 leading-relaxed">
                   Seu Chrome ainda está rodando uma versão antiga da extensão. Remova a antiga em{" "}
                   <span className="font-mono">chrome://extensions</span>, carregue a pasta da{" "}
-                  <strong>v1.3.1</strong> e recarregue esta página (F5).
+                  <strong>v1.3.2</strong> e recarregue esta página (F5).
                 </div>
               )}
 
@@ -2336,15 +2336,22 @@ export default function App() {
                   className="flex-1 py-2.5 px-4 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
                 >
                   <Download className="w-4 h-4 shrink-0" />
-                  <span>Baixar Extensão v1.3.1 (.ZIP)</span>
+                  <span>Baixar Extensão v1.3.2 (.ZIP)</span>
                 </a>
 
                 <button
                   type="button"
-                  onClick={testExtensionClick}
-                  className="py-2.5 px-3.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 font-semibold text-xs transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                  onClick={() => testExtensionClick("COMPRA")}
+                  className="py-2.5 px-3.5 rounded-lg bg-emerald-900/60 hover:bg-emerald-800 border border-emerald-700 text-emerald-100 font-semibold text-xs transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <span>Testar Clique (Demo)</span>
+                  <span>Testar COMPRA (Demo)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => testExtensionClick("VENDA")}
+                  className="py-2.5 px-3.5 rounded-lg bg-rose-900/60 hover:bg-rose-800 border border-rose-700 text-rose-100 font-semibold text-xs transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <span>Testar VENDA (Demo)</span>
                 </button>
               </div>
 

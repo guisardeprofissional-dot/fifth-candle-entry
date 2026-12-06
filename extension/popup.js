@@ -40,19 +40,17 @@ document.addEventListener("DOMContentLoaded", () => {
     saveUpdate({ minPayout: Number(elPayout.value) || 0 })
   );
 
-  elTestBtn?.addEventListener("click", () => {
-    elTestBtn.disabled = true;
-    if (elStatus) elStatus.textContent = "Testando clique na Pocket Option...";
-    chrome.runtime.sendMessage(
-      { type: "TEST_EXTENSION_CLICK", direction: "COMPRA" },
-      (res) => {
-        elTestBtn.disabled = false;
-        if (elStatus && res?.statusText) {
-          elStatus.textContent = res.statusText;
-        }
-      }
-    );
-  });
+  const elSellBtn = document.getElementById("btn-test-sell");
+  function runTest(direction) {
+    [elTestBtn, elSellBtn].forEach((b) => b && (b.disabled = true));
+    if (elStatus) elStatus.textContent = `Testando clique de ${direction} na Pocket Option...`;
+    chrome.runtime.sendMessage({ type: "TEST_EXTENSION_CLICK", direction }, (res) => {
+      [elTestBtn, elSellBtn].forEach((b) => b && (b.disabled = false));
+      if (elStatus && res?.statusText) elStatus.textContent = res.statusText;
+    });
+  }
+  elTestBtn?.addEventListener("click", () => runTest("COMPRA"));
+  elSellBtn?.addEventListener("click", () => runTest("VENDA"));
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === "local" && changes.lastStatusText && elStatus) {

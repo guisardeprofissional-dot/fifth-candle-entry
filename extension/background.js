@@ -6,7 +6,7 @@ const DEFAULT_SETTINGS = {
   lastExecutedCandleKey: "",
   pendingSignal: null,
   pendingResultChecks: [],
-  lastStatusText: "Extensão v1.3.1 pronta. Abra o Orbit Trader e a Pocket Option.",
+  lastStatusText: "Extensão v1.3.2 pronta. Abra o Orbit Trader e a Pocket Option.",
   lastStatusAt: "",
 };
 
