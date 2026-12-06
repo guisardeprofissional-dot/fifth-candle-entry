@@ -49,10 +49,10 @@ Arquivos observados incluem `src/orbit/App.tsx` e `src/lib/orbit-api.server.ts`,
 A configuração `eslint.config.js` aplica o bloco principal a arquivos `*.ts` e `*.tsx`; os scripts críticos da extensão são JavaScript.
 **Recomendação:** adicionar configuração ESLint específica para `extension/**/*.js`, com globals Chrome MV3 e regras compatíveis. Executar lint separadamente para garantir cobertura.
 
-### A9 — Testes configurados, cobertura não comprovada
+### A9 — Testes configurados, cobertura ainda não comprovada
 **Gravidade: alta para liberação**
-`package.json` define `build`, `lint` e `test`; `vitest.config.ts` aponta para testes em `src/**/*.{test,spec}.{ts,tsx}`. Não foi possível confirmar execução bem-sucedida ou cobertura da extensão nesta inspeção.
-**Recomendação:** executar instalação reproduzível, build, lint, Vitest e testes específicos do bridge/manifesto/ZIP em ambiente isolado. Anexar logs e resultados.
+`package.json` define `build`, `lint` e `test`; `vitest.config.ts` aponta para testes em `src/**/*.{test,spec}.{ts,tsx}`. Foram adicionados testes para o shim HTTP e cálculos de ciclo existentes. Também foi criado `.github/workflows/ci.yml` para executar instalação congelada, lint, Vitest e build em Pull Requests. A API de workflows ainda não retornou uma execução para os commits desta branch; portanto, os testes não estão comprovados como aprovados.
+**Próxima ação:** obter os resultados do GitHub Actions e corrigir os erros que aparecerem antes de integrar.
 
 ### A10 — Estados padrão e configuração de extensão merecem revisão
 **Gravidade: média**
@@ -87,4 +87,4 @@ A configuração `eslint.config.js` aplica o bloco principal a arquivos `*.ts` e
 
 ## Status
 
-**Auditoria estática parcial concluída. Correção de validação do shim implementada; build, lint e testes ainda pendentes. Os módulos de execução da extensão não foram alterados.**
+**Auditoria estática parcial concluída. Correção do shim implementada; testes do shim e do cálculo de ciclo adicionados; workflow de CI criado. Build, lint e testes ainda não foram executados/aprovados. Os módulos de execução da extensão e a lógica de sinais não foram alterados.**
