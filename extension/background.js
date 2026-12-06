@@ -6,7 +6,7 @@ const DEFAULT_SETTINGS = {
   lastExecutedCandleKey: "",
   pendingSignal: null,
   pendingResultChecks: [],
-  lastStatusText: "Extensão v1.3.2 pronta. Abra o Orbit Trader e a Pocket Option.",
+  lastStatusText: "Extensão pronta. Aguardando sinal do Orbit Trader.",
   lastStatusAt: "",
 };
 
@@ -21,6 +21,7 @@ const ALARM_NAME = "ORBIT_EXECUTE_CANDLE";
 const RESULT_ALARM_NAME = "ORBIT_CHECK_RESULT";
 let scheduledTimerId = null;
 let scheduledCandleKey = "";
+let executingCandleKey = "";
 
 async function getSettings() {
   const stored = await chrome.storage.local.get(Object.keys(DEFAULT_SETTINGS));
@@ -141,6 +142,16 @@ async function scheduleResultVerification(signal, tabId, balanceBefore) {
 }
 
 async function executeTradeOnBroker(signal, options = {}) {
+  if (!options.isManualTest && executingCandleKey === signal.candleKey) return { ok: false, statusText: "Entrada já em execução." };
+  if (!options.isManualTest) executingCandleKey = signal.candleKey;
+  try {
+    return await executeTradeOnBrokerOnce(signal, options);
+  } finally {
+    if (executingCandleKey === signal.candleKey) executingCandleKey = "";
+  }
+}
+
+async function executeTradeOnBrokerOnce(signal, options = {}) {
   const settings = await getSettings();
   const isManualTest = Boolean(options.isManualTest);
   const isConfirmedSimulation = Boolean(signal.isSimulation && signal.confirmedByUser);
@@ -254,6 +265,7 @@ async function executeTradeOnBroker(signal, options = {}) {
 }
 
 async function clearScheduledExecution() {
+  scheduledCandleKey = "";
   if (scheduledTimerId !== null) {
     clearTimeout(scheduledTimerId);
     scheduledTimerId = null;
@@ -271,21 +283,21 @@ async function scheduleSignalForCandleTurn(sig) {
 
   if (!settings.enabled) {
     await saveStatus("Sinal ignorado: auto-execução pausada na extensão.");
-    return;
+    return { ok: false, statusText: "Auto-execução pausada na extensão." };
   }
 
   if (sig.isSimulation && !settings.allowSimulation && !isConfirmedSimulation) {
     await saveStatus(
       "Simulação pronta: clique em 'COMPRAR/VENDER NA PRÓXIMA VELA' no painel para agendar o clique na virada da vela."
     );
-    return;
+    return { ok: false, statusText: "Simulação bloqueada pela configuração da extensão." };
   }
 
   if (settings.lastExecutedCandleKey === sig.candleKey) {
     await saveStatus(
       `Trava anti-duplicação: vela ${sig.horarioEntrada} já executada.`
     );
-    return;
+    return { ok: false, statusText: "Vela já executada; repetição bloqueada." };
   }
 
   await clearScheduledExecution();
@@ -299,8 +311,7 @@ async function scheduleSignalForCandleTurn(sig) {
   const delayMs = Math.max(0, targetMs - now);
 
   if (delayMs <= 400) {
-    await executeTradeOnBroker(sig);
-    return;
+    return await executeTradeOnBroker(sig);
   }
 
   await chrome.storage.local.set({
@@ -308,22 +319,12 @@ async function scheduleSignalForCandleTurn(sig) {
   });
 
   const remainingSec = Math.ceil(delayMs / 1000);
-  await saveStatus(
+  const status = await saveStatus(
     `Agendado ${sig.sinal} para virada da vela ${sig.horarioEntrada} (em ${remainingSec}s). Aguarde sem fechar a Pocket Option.`
   );
 
-  if (delayMs <= 25000) {
-    scheduledTimerId = setTimeout(() => {
-      scheduledTimerId = null;
-      if (scheduledCandleKey === sig.candleKey) {
-        executeTradeOnBroker(sig);
-      }
-    }, delayMs);
-    return;
-  }
-
-  const wakeAtMs = Math.max(now + 1000, targetMs - 10000);
-  await chrome.alarms.create(ALARM_NAME, { when: wakeAtMs });
+  // Persist a wake-up even for short schedules: MV3 can suspend the worker.
+  await chrome.alarms.create(ALARM_NAME, { when: targetMs });
 
   scheduledTimerId = setTimeout(() => {
     scheduledTimerId = null;
@@ -331,6 +332,7 @@ async function scheduleSignalForCandleTurn(sig) {
       executeTradeOnBroker(sig);
     }
   }, delayMs);
+  return { ok: true, statusText: status.lastStatusText };
 }
 
 chrome.alarms.onAlarm.addListener(async (alarm) => {
@@ -491,9 +493,14 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       return false;
     }
 
-    scheduleSignalForCandleTurn(sig);
-    sendResponse({ ok: true });
-    return false;
+    scheduleSignalForCandleTurn(sig)
+      .then(sendResponse)
+      .catch(async () => {
+        const statusText = "Falha ao agendar a entrada. Recarregue a extensão e tente novamente na conta Demo.";
+        await saveStatus(statusText);
+        sendResponse({ ok: false, statusText });
+      });
+    return true;
   }
 
   return false;

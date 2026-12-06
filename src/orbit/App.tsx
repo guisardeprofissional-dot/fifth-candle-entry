@@ -1,5 +1,6 @@
 // @ts-nocheck -- imported verbatim from the original project
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import {
   AlertCircle,
   Camera,
@@ -673,7 +674,7 @@ export default function App() {
   }, [extensionConnected, applyAutoTradeResult]);
 
   const isExtensionOutdated =
-    extensionConnected && extensionVersion !== "1.3.2";
+    extensionConnected && extensionVersion !== "1.3.3";
 
   const testExtensionClick = useCallback((testDirection: "COMPRA" | "VENDA" = "COMPRA") => {
     if (!extensionConnected) {
@@ -692,6 +693,21 @@ export default function App() {
       window.location.origin
     );
   }, [extensionConnected]);
+
+  const downloadExtension = useCallback(async () => {
+    try {
+      const response = await fetch("/api/extension.zip");
+      if (!response.ok) throw new Error("Não foi possível baixar a extensão.");
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "orbit-trader-extensao-v1.3.3.zip";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setExtensionStatusText("Falha no download da extensão. Tente novamente.");
+    }
+  }, []);
 
   const broadcastSignalToExtension = useCallback(
     (
@@ -1335,6 +1351,11 @@ export default function App() {
 
   const prepareAutomaticCycleEntry = useCallback(
     (meta: TargetCandleMeta) => {
+      const analyzedSignal = currentSignalRef.current;
+      if (analyzedSignal?.candleKey === meta.candleKey && !analyzedSignal.isSimulation && (analyzedSignal.sinal === "COMPRA" || analyzedSignal.sinal === "VENDA")) {
+        broadcastSignalToExtension(analyzedSignal, meta.executeAtMs, meta.expirationAtMs);
+        return;
+      }
       const direction = lastForcedDirectionRef.current;
       const nextCandleNumber =
         historyRef.current.reduce(
@@ -1453,21 +1474,12 @@ export default function App() {
 
         const shouldPrepareEntry =
           meta.cycleCandleIndex === 4 &&
-          meta.m1SecondsRemaining <= triggerSeconds &&
           meta.m1SecondsRemaining > 0 &&
           lastAutoCandleSlotRef.current !== meta.slotIndex;
 
         if (shouldPrepareEntry) {
           lastAutoCandleSlotRef.current = meta.slotIndex;
           prepareAutomaticCycleEntry(meta);
-          if (
-            lastAnalysisSlotRef.current !== meta.slotIndex &&
-            isStreamConnected &&
-            !isAnalyzing
-          ) {
-            lastAnalysisSlotRef.current = meta.slotIndex;
-            captureFromStream();
-          }
         }
         return;
       }
@@ -2309,7 +2321,7 @@ export default function App() {
                 <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200 leading-relaxed">
                   Seu Chrome ainda está rodando uma versão antiga da extensão. Remova a antiga em{" "}
                   <span className="font-mono">chrome://extensions</span>, carregue a pasta da{" "}
-                  <strong>v1.3.2</strong> e recarregue esta página (F5).
+                  <strong>v1.3.3</strong> e recarregue esta página (F5).
                 </div>
               )}
 
@@ -2352,14 +2364,13 @@ export default function App() {
               </div>
 
               <div className="flex flex-col sm:flex-row gap-2">
-                <a
-                  href="/api/extension.zip"
-                  download="orbit-trader-extensao.zip"
-                  className="flex-1 py-2.5 px-4 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
+                <Button
+                  onClick={downloadExtension}
+                  className="flex-1 text-xs"
                 >
                   <Download className="w-4 h-4 shrink-0" />
-                  <span>Baixar Extensão v1.3.2 (.ZIP)</span>
-                </a>
+                  <span>Baixar Extensão v1.3.3 (.ZIP)</span>
+                </Button>
 
                 <button
                   type="button"

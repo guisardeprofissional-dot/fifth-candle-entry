@@ -1,4 +1,6 @@
 document.addEventListener("DOMContentLoaded", () => {
+  const elVersion = document.getElementById("extension-version");
+  if (elVersion) elVersion.textContent = `v${chrome.runtime.getManifest().version} · Ciclo 4ª→5ª vela · M1 / M5 / M15`;
   const elEnabled = document.getElementById("opt-enabled");
   const elDemo = document.getElementById("opt-demo");
   const elSim = document.getElementById("opt-sim");
@@ -46,6 +48,10 @@ document.addEventListener("DOMContentLoaded", () => {
     if (elStatus) elStatus.textContent = `Testando clique de ${direction} na Pocket Option...`;
     chrome.runtime.sendMessage({ type: "TEST_EXTENSION_CLICK", direction }, (res) => {
       [elTestBtn, elSellBtn].forEach((b) => b && (b.disabled = false));
+      if (chrome.runtime.lastError) {
+        if (elStatus) elStatus.textContent = "Extensão desconectada. Recarregue a extensão e as duas abas (F5).";
+        return;
+      }
       if (elStatus && res?.statusText) elStatus.textContent = res.statusText;
     });
   }

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Orbit Trader - Executor Pocket Option",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "description": "Conecta os sinais do Orbit Trader aos botões BUY/SELL da Pocket Option com ciclo 4ª→5ª vela, vencimento de 5m e registro WIN/LOSS/EMPATE.",
   "permissions": [
     "storage",
@@ -20,7 +20,7 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Orbit Trader Executor v1.3.2"
+    "default_title": "Orbit Trader Executor v1.3.3"
   },
   "content_scripts": [
     {

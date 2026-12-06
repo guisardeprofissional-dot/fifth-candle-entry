@@ -84,8 +84,19 @@
           type: "ORBIT_IDEAL_SIGNAL",
           payload: data.payload,
         },
-        () => {
-          void chrome.runtime.lastError;
+        (res) => {
+          const error = chrome.runtime.lastError;
+          window.postMessage({
+            source: "ORBIT_TRADER_EXTENSION",
+            type: "EXTENSION_STATUS",
+            version: EXT_VERSION,
+            payload: {
+              statusText: error
+                ? "Falha no envio à extensão. Recarregue a extensão e as duas abas (F5)."
+                : res?.statusText || "Sinal recebido pela extensão.",
+              ok: !error && Boolean(res?.ok),
+            },
+          }, window.location.origin);
         }
       );
     }

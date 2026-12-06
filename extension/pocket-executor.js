@@ -160,14 +160,6 @@
 
   function triggerSafeClick(el) {
     const opts = { bubbles: true, cancelable: true, view: window };
-    const r = el.getBoundingClientRect();
-    const pt = { ...opts, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
-    try {
-      el.dispatchEvent(new PointerEvent("pointerdown", { ...pt, pointerType: "mouse", isPrimary: true }));
-      el.dispatchEvent(new PointerEvent("pointerup", { ...pt, pointerType: "mouse", isPrimary: true }));
-    } catch {
-      // PointerEvent unsupported
-    }
     el.dispatchEvent(new MouseEvent("mouseover", opts));
     el.dispatchEvent(new MouseEvent("mousedown", opts));
     el.dispatchEvent(new MouseEvent("mouseup", opts));
@@ -290,13 +282,22 @@
     const balanceBefore = readAccountBalance();
     const effectivePrice = readCurrentPrice();
     triggerSafeClick(btn);
-    sendResponse({
-      ok: true,
-      accountType: account.label,
-      payout,
-      balanceBefore,
-      effectivePrice,
-    });
-    return false;
+    // A dispatched click alone is not proof that the broker accepted an order.
+    let attempts = 0;
+    const confirmationTimer = setInterval(() => {
+      attempts += 1;
+      const balanceAfter = readAccountBalance();
+      if (typeof balanceBefore === "number" && typeof balanceAfter === "number" && balanceAfter < balanceBefore - 0.01) {
+        clearInterval(confirmationTimer);
+        sendResponse({ ok: true, accountType: account.label, payout, balanceBefore, effectivePrice });
+      } else if (attempts >= 10) {
+        clearInterval(confirmationTimer);
+        sendResponse({
+          ok: false,
+          error: `Clique de ${msg.direction} enviado, mas a corretora não confirmou débito no saldo. Confira as operações na Pocket Option; não repita o teste sem verificar.`,
+        });
+      }
+    }, 200);
+    return true;
   });
 })();
