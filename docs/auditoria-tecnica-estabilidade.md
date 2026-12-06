@@ -32,7 +32,7 @@ Arquivos observados incluem `src/orbit/App.tsx` e `src/lib/orbit-api.server.ts`,
 ### A5 — Tratamento silencioso de JSON inválido no shim
 **Gravidade: média**
 `src/lib/express-shim.server.ts` substitui corpo POST inválido por `{}` ao capturar falha de `request.json()`.
-**Recomendação:** responder 400 para JSON malformado e validar o objeto e seus campos antes de chamar handlers. Isso evita transformar entrada inválida em erro de domínio difícil de diagnosticar.
+**Correção aplicada nesta branch:** o shim agora responde 400 para JSON malformado e para corpos que não sejam objetos JSON, sem chamar o handler. Foram adicionados testes para rota inexistente, POST válido, JSON malformado e corpo não-objeto. **Execução dos testes ainda pendente.**
 
 ### A6 — Validação do payload de imagem
 **Gravidade: média**
@@ -87,4 +87,4 @@ A configuração `eslint.config.js` aplica o bloco principal a arquivos `*.ts` e
 
 ## Status
 
-**Auditoria estática parcial concluída. Validação dinâmica e correções ainda pendentes.**
+**Auditoria estática parcial concluída. Correção de validação do shim implementada; build, lint e testes ainda pendentes. Os módulos de execução da extensão não foram alterados.**
