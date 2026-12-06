@@ -682,6 +682,64 @@
     }, 200);
   }
 
+  let avalonNewOptionClicked = false;
+
+  function findAvalonNewOptionButton() {
+    const candidates = document.querySelectorAll(
+      "button, a, [role='button'], [class*='btn'], [class*='button']"
+    );
+    for (const el of candidates) {
+      if (!isVisible(el) || el.hasAttribute("disabled")) continue;
+      const text = (
+        (el.innerText || el.textContent || "") +
+        " " +
+        (el.getAttribute("aria-label") || "") +
+        " " +
+        (el.getAttribute("title") || "")
+      ).replace(/\s+/g, " ").trim();
+      if (/^(?:\+\s*)?(?:NOVA\s+OP[CÇ][AÃ]O|NEW\s+OPTION)$/i.test(text)) {
+        return el;
+      }
+    }
+    return null;
+  }
+
+  function dismissFinishedAvalonResult() {
+    if (getBrokerId() !== "AVALON") return;
+    const pageText = (document.body?.innerText || document.body?.textContent || "")
+      .replace(/\s+/g, " ")
+      .trim();
+    const hasFinishedResult =
+      /RESULTADO\s*\(L\/P\)/i.test(pageText) &&
+      /[+\-]\s*\$\s*\d+(?:[.,]\d+)?/.test(pageText);
+
+    if (!hasFinishedResult) {
+      avalonNewOptionClicked = false;
+      return;
+    }
+    if (avalonNewOptionClicked) return;
+
+    const newOptionButton = findAvalonNewOptionButton();
+    if (!newOptionButton) return;
+    avalonNewOptionClicked = true;
+    triggerSafeClick(newOptionButton);
+  }
+
+  if (getBrokerId() === "AVALON") {
+    dismissFinishedAvalonResult();
+    if (typeof window.MutationObserver === "function") {
+      const resultObserver = new window.MutationObserver(
+        dismissFinishedAvalonResult
+      );
+      resultObserver.observe(document.documentElement, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+      });
+    }
+    setInterval(dismissFinishedAvalonResult, 750);
+  }
+
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (!msg || typeof msg.type !== "string") {
       return false;

@@ -11,7 +11,7 @@ const DEFAULT_SETTINGS = {
   pendingResultChecks: [],
   lastOrbitBridgeAt: 0,
   lastStatusText:
-    "Extensão v1.5.4 pronta. Abra o Orbit Trader e a Pocket Option ou Avalon Broker.",
+    "Extensão v1.5.5 pronta. Abra o Orbit Trader e a Pocket Option ou Avalon Broker.",
   lastStatusAt: "",
 };
 

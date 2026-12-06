@@ -12,3 +12,5 @@
 - [x] Preservar M1/M5/M15, início explícito e ciclo automático da quinta vela
 - [x] Verificar atualização, download, análise e execução em ambiente controlado
 - [ ] Validar calibração Canvas e resultado de operação Avalon na conta Demo do usuário (depende da corretora aberta no navegador do usuário)
+- [ ] Eliminar a espera extra na detecção das setas da Avalon
+- [ ] Clicar automaticamente em "Nova opção" após WIN ou LOSS na Avalon

@@ -58,6 +58,52 @@ describe("Pocket Option executor", () => {
     expect(reply).toHaveBeenCalledWith(expect.objectContaining({ ok: false }));
     expect(reply).toHaveBeenCalledTimes(1);
   });
+
+  it("clicks Nova opção once after each finished Avalon result", async () => {
+    vi.useFakeTimers();
+    document.body.innerHTML = '<header>Conta Demo</header><button class="btn-call">COMPRAR</button><button class="btn-put">VENDER</button><button id="new-option">+ NOVA OPÇÃO</button>';
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 100, height: 40, x: 0, y: 0, top: 0, left: 0, bottom: 40, right: 100, toJSON: () => ({}) });
+    const avalonWindow = Object.create(window) as Window & typeof globalThis;
+    Object.defineProperties(avalonWindow, {
+      top: { value: avalonWindow },
+      location: { value: new URL('https://trade.avalonbroker.com/traderoom') },
+      getComputedStyle: { value: window.getComputedStyle.bind(window) },
+    });
+    runInNewContext(executor, {
+      window: avalonWindow, localStorage,
+      document, HTMLElement,
+      MouseEvent: function (type: string, options: MouseEventInit) {
+        return new MouseEvent(type, { bubbles: options.bubbles ?? false, cancelable: options.cancelable ?? false });
+      },
+      setInterval, clearInterval,
+      chrome: { runtime: { onMessage: { addListener: vi.fn() } } },
+    });
+    const newOption = document.querySelector('#new-option');
+    if (!newOption) throw new Error('Nova opção fixture missing');
+    const clicks = vi.fn();
+    newOption.addEventListener('click', clicks);
+
+    await vi.advanceTimersByTimeAsync(800);
+    expect(clicks).not.toHaveBeenCalled();
+
+    const result = document.createElement('div');
+    result.className = 'result-panel';
+    result.textContent = 'RESULTADO (L/P) +$8.91';
+    document.body.appendChild(result);
+    await vi.advanceTimersByTimeAsync(800);
+    expect(clicks).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(clicks).toHaveBeenCalledTimes(1);
+
+    result.remove();
+    await vi.advanceTimersByTimeAsync(800);
+    const nextResult = document.createElement('div');
+    nextResult.className = 'result-panel';
+    nextResult.textContent = 'RESULTADO (L/P) -$10.00';
+    document.body.appendChild(nextResult);
+    await vi.advanceTimersByTimeAsync(800);
+    expect(clicks).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("MV3 scheduling", () => {

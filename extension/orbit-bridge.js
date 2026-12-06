@@ -10,7 +10,7 @@
       ? window.location.origin
       : "*";
 
-  let extVersion = "1.5.4";
+  let extVersion = "1.5.5";
   try {
     extVersion = chrome.runtime.getManifest().version;
   } catch {

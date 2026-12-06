@@ -426,7 +426,7 @@ export const app = createShimApp();
       const quickPrompt =
         validOpMode === "SETA_BRANCA_M1"
           ? `MODO AVALON BROKER (${validTimeframe} · ${tfMinutes} ${tfMinutes === 1 ? "MINUTO" : "MINUTOS"} · ENTRADA EM TODA SETA BRANCA, SEM FILTRO DE TENDÊNCIA).${elapsedInfo}
-${detailPayload ? "Imagem 1 = visão ampla (leia ativo, cotação, payout). Imagem 2 = zoom na borda direita perto da linha vertical/relógio." : ""}
+${detailPayload ? "A imagem é o zoom da borda direita perto da linha vertical/relógio; concentre-se somente nas duas velas da ponta." : ""}
 Verifique APENAS as 2 velas mais à direita junto à linha vertical ("HORA DE COMPRA"):
 - Se houver seta branca ⬆ ("FE COMPRA") na vela imediatamente anterior (1 vela antes da vela em formação) ou na vela atual => retorne sinal="COMPRA", feStatus="COMPRA", setupIdeal=true.
 - Se houver seta branca ⬇ ("FE VENDA") na vela imediatamente anterior ou na vela atual => retorne sinal="VENDA", feStatus="VENDA", setupIdeal=true.
@@ -439,15 +439,21 @@ Escolha obrigatoriamente sinal="COMPRA" ou sinal="VENDA" (NUNCA retorne AGUARDAR
           : `Avalie este gráfico (${validTimeframe}) pela estratégia seletiva RET e REV + FE.
 Não force entrada: se não for um ponto ideal com os dois critérios concordando, retorne sinal="AGUARDAR" e setupIdeal=false.`;
 
+      // For Avalon, the right-edge crop contains the two decision candles.
+      // Sending only that smaller image avoids a second full-screen vision read.
+      const quickImagePayload =
+        validOpMode === "SETA_BRANCA_M1" && detailPayload
+          ? detailPayload
+          : imagePayload;
       const quickParts: Array<{ inlineData: { mimeType: string; data: string } } | { text: string }> = [
         {
           inlineData: {
-            mimeType: imagePayload.mimeType,
-            data: imagePayload.data,
+            mimeType: quickImagePayload.mimeType,
+            data: quickImagePayload.data,
           },
         },
       ];
-      if (detailPayload) {
+      if (validOpMode !== "SETA_BRANCA_M1" && detailPayload) {
         quickParts.push({
           inlineData: {
             mimeType: detailPayload.mimeType,

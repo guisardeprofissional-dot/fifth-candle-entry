@@ -1,4 +1,4 @@
-ORBIT TRADER EXECUTOR (EXTENSÃO CHROME / EDGE) - v1.5.4
+ORBIT TRADER EXECUTOR (EXTENSÃO CHROME / EDGE) - v1.5.5
 
 1. Extraia todos os arquivos desta pasta em um diretório fixo do seu computador.
 2. Abra chrome://extensions no navegador e ative o "Modo do desenvolvedor".
@@ -9,4 +9,5 @@ ORBIT TRADER EXECUTOR (EXTENSÃO CHROME / EDGE) - v1.5.4
    - Mantenha marcada a opção "Focar aba Avalon rápida ao clicar (Canvas)" para que as entradas funcionem mesmo enquanto você estiver em outra aba.
    - Clique em "Calibrar Botões Avalon (Acima / Abaixo)" e clique uma vez sobre o botão COMPRAR (Acima) e depois sobre o botão VENDER (Abaixo).
    - Teste usando os botões "Testar COMPRA" e "Testar VENDA" (na extensão ou direto dentro do painel Orbit Trader).
-6. Sempre que atualizar ou recarregar a extensão em chrome://extensions, dê F5 na aba do Orbit Trader e na aba da corretora.
+6. Após WIN ou LOSS na Avalon, a extensão clica automaticamente em "NOVA OPÇÃO" para liberar a próxima entrada.
+7. Sempre que atualizar ou recarregar a extensão em chrome://extensions, dê F5 na aba do Orbit Trader e na aba da corretora.

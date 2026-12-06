@@ -861,7 +861,7 @@ export default function App() {
   }, [extensionConnected, applyAutoTradeResult]);
 
   const isExtensionOutdated =
-    extensionConnected && extensionVersion !== "1.5.4";
+    extensionConnected && extensionVersion !== "1.5.5";
 
   const getSafePostTarget = () =>
     window.location.origin && window.location.origin !== "null"
@@ -871,7 +871,7 @@ export default function App() {
   const startAvalonCalibration = useCallback(() => {
     if (!extensionConnected) {
       setExtensionStatusText(
-        "Extensão ainda não detectada. Baixe a v1.5.4, recarregue em chrome://extensions e dê F5 aqui."
+        "Extensão ainda não detectada. Baixe a v1.5.5, recarregue em chrome://extensions e dê F5 aqui."
       );
     } else {
       setExtensionStatusText(
@@ -890,8 +890,8 @@ export default function App() {
       if (!extensionConnected) {
         setExtensionStatusText(
           isInsideIframe
-            ? "Extensão v1.5.4 não detectada neste quadro embutido. Atualize para v1.5.4 em chrome://extensions, dê F5 ou abra o Orbit Trader em Nova Aba."
-            : "Extensão v1.5.4 não detectada nesta aba. Baixe a v1.5.4, recarregue em chrome://extensions e dê F5 aqui."
+            ? "Extensão v1.5.5 não detectada neste quadro embutido. Atualize para v1.5.5 em chrome://extensions, dê F5 ou abra o Orbit Trader em Nova Aba."
+            : "Extensão v1.5.5 não detectada nesta aba. Baixe a v1.5.5, recarregue em chrome://extensions e dê F5 aqui."
         );
       } else {
         setExtensionStatusText(
@@ -918,7 +918,7 @@ export default function App() {
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement("a");
       link.href = url;
-      link.download = "orbit-trader-extensao-v1.5.4.zip";
+      link.download = "orbit-trader-extensao-v1.5.5.zip";
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch {
@@ -948,7 +948,7 @@ export default function App() {
       };
       if (!extensionConnected) {
         setExtensionStatusText(
-          `Sinal ${signal.sinal} gerado (${signal.horarioEntrada}), mas a extensão v1.5.4 não está conectada nesta aba — recarregue em chrome://extensions e dê F5.`
+          `Sinal ${signal.sinal} gerado (${signal.horarioEntrada}), mas a extensão v1.5.5 não está conectada nesta aba — recarregue em chrome://extensions e dê F5.`
         );
       } else {
         const brokerLabel =
@@ -1252,7 +1252,7 @@ export default function App() {
             retornoEstimado,
             moeda: bankrollCfg.currency,
             resultado: "PENDENTE",
-            reportPending: true,
+            reportPending: broker !== "AVALON",
             executeAtMs: resolvedExecuteAtMs,
             expirationAtMs: resolvedExpirationAtMs,
             atrasoProcessamentoMs,
@@ -1318,6 +1318,10 @@ export default function App() {
         } catch {
           // If quick-signal fails, Stage 2 below handles the full response + errors
         }
+
+        // Avalon depends on immediate arrow detection. Do not hold the next scan
+        // while a second, purely descriptive analysis is running.
+        if (broker === "AVALON") return;
 
         // Stage 2: Enrich technical details (never repaints Stage 1 decision)
         const data = await fetchJsonWithTimeout<AnalyzeChartResponse>(
@@ -1965,12 +1969,12 @@ export default function App() {
           return;
         }
 
-        // 3. Continuous mid-candle scan (~5s) while current OR next candle doesn't have an entry yet
+        // 3. Continuous mid-candle scan (~2s) while current OR next candle doesn't have an entry yet
         if (
           (!enteredAvalonSlotsRef.current.has(currentAvalonSlot) ||
             !enteredAvalonSlotsRef.current.has(meta.slotIndex)) &&
           meta.secondsUntilEntry > triggerSeconds + 1 &&
-          Date.now() - lastAvalonMidScanAtRef.current >= 5000
+          Date.now() - lastAvalonMidScanAtRef.current >= 2000
         ) {
           lastAvalonMidScanAtRef.current = Date.now();
           captureFromStream({ isAutoTrigger: true });
@@ -2894,7 +2898,7 @@ export default function App() {
                 <div className="rounded-lg border border-orbit-warning/40 bg-orbit-warning/10 px-3 py-2 text-xs text-orbit-warning-light leading-relaxed">
                   Seu Chrome ainda está rodando uma versão antiga da extensão. Remova a antiga em{" "}
                   <span className="font-mono">chrome://extensions</span>, carregue a pasta da{" "}
-                  <strong>v1.5.4</strong> e recarregue esta página (F5).
+                  <strong>v1.5.5</strong> e recarregue esta página (F5).
                 </div>
               )}
 
@@ -2936,7 +2940,7 @@ export default function App() {
                 </div>
               </div>
 
-              <Button onClick={downloadExtension} className="w-full"><Download /><span>Baixar Extensão v1.5.4 (.ZIP)</span></Button>
+              <Button onClick={downloadExtension} className="w-full"><Download /><span>Baixar Extensão v1.5.5 (.ZIP)</span></Button>
 
               <div className="space-y-1.5">
                 <div className="text-[11px] font-medium text-orbit-muted">
