@@ -1,4 +1,3 @@
-// @ts-nocheck -- source application ported with Lovable runtime adaptations
 import { Button } from "@/components/ui/button";
 import { useState } from "react";
 import { Download, Eye, Search, Trash2, X } from "lucide-react";
