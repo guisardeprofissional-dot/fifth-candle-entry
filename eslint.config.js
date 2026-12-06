@@ -37,4 +37,11 @@ export default tseslint.config(
     },
   },
   eslintPluginPrettier,
+  {
+    // Existing repository files have a large Prettier backlog. Keep it visible
+    // as warnings while lint checks correctness; format new/changed files separately.
+    rules: {
+      "prettier/prettier": "warn",
+    },
+  },
 );
