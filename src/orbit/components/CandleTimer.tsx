@@ -1,4 +1,3 @@
-// @ts-nocheck -- imported verbatim from the original project
 import { Button } from "@/components/ui/button";
 import {
   AlertTriangle,

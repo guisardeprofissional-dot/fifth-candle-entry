@@ -1,4 +1,3 @@
-// @ts-nocheck -- imported verbatim from the original project
 import type { SignalDirection } from "../types/trading";
 
 export function playSignalSound(type: SignalDirection): void {
