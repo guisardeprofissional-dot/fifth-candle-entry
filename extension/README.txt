@@ -1,9 +1,12 @@
-ORBIT TRADER - EXTENSÃO EXECUTORA POCKET OPTION (CHROME / EDGE)
+ORBIT TRADER EXECUTOR (EXTENSÃO CHROME / EDGE) - v1.5.4
 
-Como instalar em 1 minuto:
-1. Extraia este arquivo ZIP para uma pasta no seu computador (ex: Documentos/orbit-trader-extensao).
-2. No Google Chrome ou Microsoft Edge, acesse: chrome://extensions
-3. Ative a opção "Modo do desenvolvedor" no canto superior direito.
-4. Clique em "Carregar sem compactação" e selecione a pasta extraída (onde está o manifest.json).
-5. Abra a Pocket Option (recomendado iniciar na conta QT Demo) e abra o painel Orbit Trader em outra aba (use "Abrir em Nova Aba" para espelhar ao vivo).
-6. Na extensão, deixe o "Modo Demo Seguro" ligado para testar primeiro sem risco. Quando o painel detectar um sinal ideal RET e REV + FE, a extensão clicará automaticamente em BUY ou SELL no início da próxima vela.
+1. Extraia todos os arquivos desta pasta em um diretório fixo do seu computador.
+2. Abra chrome://extensions no navegador e ative o "Modo do desenvolvedor".
+3. Clique em "Carregar sem compactação" e selecione a pasta extraída.
+4. Abra sua conta na Pocket Option (https://pocketoption.com/en/) ou na Avalon Broker (https://trade.avalonbroker.com/traderoom) na conta Demo / Treinamento.
+5. Para a Avalon Broker (que usa gráfico em Canvas):
+   - Abra a extensão e marque "Confirmar Treinamento na Avalon (Canvas)".
+   - Mantenha marcada a opção "Focar aba Avalon rápida ao clicar (Canvas)" para que as entradas funcionem mesmo enquanto você estiver em outra aba.
+   - Clique em "Calibrar Botões Avalon (Acima / Abaixo)" e clique uma vez sobre o botão COMPRAR (Acima) e depois sobre o botão VENDER (Abaixo).
+   - Teste usando os botões "Testar COMPRA" e "Testar VENDA" (na extensão ou direto dentro do painel Orbit Trader).
+6. Sempre que atualizar ou recarregar a extensão em chrome://extensions, dê F5 na aba do Orbit Trader e na aba da corretora.

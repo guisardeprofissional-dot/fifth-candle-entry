@@ -2,30 +2,60 @@ const DEFAULT_SETTINGS = {
   enabled: true,
   onlyDemo: true,
   allowSimulation: false,
+  avalonDemoConfirmed: false,
+  focusCanvasTab: true,
+  avalonCalibration: null,
   minPayout: 70,
   lastExecutedCandleKey: "",
   pendingSignal: null,
   pendingResultChecks: [],
-  lastStatusText: "Extensão pronta. Aguardando sinal do Orbit Trader.",
+  lastOrbitBridgeAt: 0,
+  lastStatusText:
+    "Extensão v1.5.4 pronta. Abra o Orbit Trader e a Pocket Option ou Avalon Broker.",
   lastStatusAt: "",
 };
 
-const BROKER_TAB_URLS = [
+const POCKET_TAB_URLS = [
   "https://*.pocketoption.com/*",
   "https://pocketoption.com/*",
   "https://*.po.trade/*",
   "https://po.trade/*",
 ];
 
+const AVALON_TAB_URLS = [
+  "https://*.avalonbroker.com/*",
+  "https://avalonbroker.com/*",
+];
+
+const ALL_BROKER_TAB_URLS = [...POCKET_TAB_URLS, ...AVALON_TAB_URLS];
+
+function resolveBrokerUrls(broker) {
+  if (broker === "AVALON") return AVALON_TAB_URLS;
+  if (broker === "POCKET_OPTION") return POCKET_TAB_URLS;
+  return ALL_BROKER_TAB_URLS;
+}
+
+function getBrokerDisplayName(broker) {
+  return broker === "AVALON" ? "Avalon Broker" : "Pocket Option";
+}
+
 const ALARM_NAME = "ORBIT_EXECUTE_CANDLE";
 const RESULT_ALARM_NAME = "ORBIT_CHECK_RESULT";
 let scheduledTimerId = null;
 let scheduledCandleKey = "";
-let executingCandleKey = "";
+let executionInFlightKey = "";
+let executionGeneration = 0;
+function getBrokerKey(broker) { return broker === "AVALON" ? "AVALON" : "POCKET_OPTION"; }
 
 async function getSettings() {
   const stored = await chrome.storage.local.get(Object.keys(DEFAULT_SETTINGS));
-  return { ...DEFAULT_SETTINGS, ...stored };
+  return {
+    ...DEFAULT_SETTINGS,
+    ...stored,
+    pendingResultChecks: Array.isArray(stored.pendingResultChecks)
+      ? stored.pendingResultChecks
+      : [],
+  };
 }
 
 async function notifyOrbitTabs(message) {
@@ -36,7 +66,8 @@ async function notifyOrbitTabs(message) {
         tab.id &&
         tab.url &&
         !tab.url.includes("pocketoption.com") &&
-        !tab.url.includes("po.trade")
+        !tab.url.includes("po.trade") &&
+        !tab.url.includes("avalonbroker.com")
       ) {
         chrome.tabs.sendMessage(tab.id, message).catch(() => {});
       }
@@ -63,38 +94,93 @@ async function saveStatus(lastStatusText, extra = {}) {
   return payload;
 }
 
-async function sendTradeToTabWithAutoInject(tabId, message) {
+async function sendTradeToTabWithAutoInject(tabId, message, frameId = 0) {
   try {
-    return await chrome.tabs.sendMessage(tabId, message);
+    return await chrome.tabs.sendMessage(tabId, message, { frameId });
   } catch {
     await chrome.scripting.executeScript({
-      target: { tabId },
+      target: { tabId, allFrames: true },
       files: ["pocket-executor.js"],
     });
-    return await chrome.tabs.sendMessage(tabId, message);
+    return await chrome.tabs.sendMessage(tabId, message, { frameId });
   }
 }
 
-async function rescheduleNextResultAlarm(checks) {
+async function tryExecuteInSubframes(tabId, tradePayload, parentResponse) {
+  try {
+    const frames = await chrome.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      func: () => ({
+        isTop: window === window.top,
+        w: window.innerWidth,
+        h: window.innerHeight,
+        canvases: document.querySelectorAll("canvas").length,
+      }),
+    });
+
+    const subframes = (frames || [])
+      .filter(
+        (f) =>
+          f &&
+          f.frameId > 0 &&
+          f.result &&
+          !f.result.isTop &&
+          f.result.w >= 300 &&
+          f.result.h >= 200
+      )
+      .sort(
+        (a, b) =>
+          b.result.canvases - a.result.canvases ||
+          b.result.w * b.result.h - a.result.w * a.result.h
+      );
+
+    for (const sf of subframes) {
+      const subPayload = { ...tradePayload };
+      if (
+        parentResponse?.needsIframeDispatch &&
+        typeof parentResponse.ix === "number" &&
+        typeof parentResponse.iy === "number"
+      ) {
+        subPayload.directCoords = {
+          rx: parentResponse.ix / Math.max(1, sf.result.w),
+          ry: parentResponse.iy / Math.max(1, sf.result.h),
+        };
+      }
+      const res = await sendTradeToTabWithAutoInject(
+        tabId,
+        subPayload,
+        sf.frameId
+      );
+      if (res && res.ok) {
+        return res;
+      }
+    }
+  } catch {
+    // Subframe inspection unavailable
+  }
+  return null;
+}
+
+async function scheduleNextResultAlarm(checks) {
   try {
     await chrome.alarms.clear(RESULT_ALARM_NAME);
   } catch {
     // Ignore
   }
-  const activeChecks = Array.isArray(checks)
-    ? checks.filter((c) => c && typeof c.expirationAtMs === "number")
-    : [];
-  if (!activeChecks.length) return;
+  const upcoming = checks
+    .filter((c) => typeof c.expirationAtMs === "number")
+    .sort((a, b) => a.expirationAtMs - b.expirationAtMs);
+  if (!upcoming.length) return;
 
-  activeChecks.sort((a, b) => a.expirationAtMs - b.expirationAtMs);
-  const nextExp = activeChecks[0].expirationAtMs;
-  await chrome.alarms.create(RESULT_ALARM_NAME, {
-    when: Math.max(Date.now() + 1000, nextExp + 2500),
-  });
+  const when = Math.max(Date.now() + 1000, upcoming[0].expirationAtMs + 2500);
+  await chrome.alarms.create(RESULT_ALARM_NAME, { when });
 }
 
 async function scheduleResultVerification(signal, tabId, balanceBefore) {
-  if (typeof signal.expirationAtMs !== "number" || signal.expirationAtMs <= Date.now()) {
+  if (
+    typeof signal.expirationAtMs !== "number" ||
+    signal.expirationAtMs <= Date.now()
+  ) {
     return;
   }
 
@@ -113,48 +199,53 @@ async function scheduleResultVerification(signal, tabId, balanceBefore) {
     }
   }
 
-  const stored = await chrome.storage.local.get(["pendingResultChecks"]);
-  const existingChecks = Array.isArray(stored.pendingResultChecks)
-    ? stored.pendingResultChecks
-    : [];
-
-  const now = Date.now();
-  // Mark existing active trades as overlapping if a new trade entered before their expiration
-  const updatedExisting = existingChecks
-    .filter((item) => item && item.candleKey !== signal.candleKey)
-    .map((item) =>
-      item.expirationAtMs > now ? { ...item, hasOverlappingTrade: true } : item
+  const settings = await getSettings();
+  const nowMs = Date.now();
+  const existingChecks = settings.pendingResultChecks
+    .filter((c) => c && c.candleKey && c.candleKey !== signal.candleKey)
+    .map((c) =>
+      typeof c.expirationAtMs === "number" && c.expirationAtMs > nowMs
+        ? { ...c, hasOverlappingTrade: true }
+        : c
     );
 
-  const checkPayload = {
+  const hasExistingActive = existingChecks.some(
+    (c) => typeof c.expirationAtMs === "number" && c.expirationAtMs > nowMs
+  );
+
+  const newCheck = {
     candleKey: signal.candleKey,
+    broker: signal.broker || "POCKET_OPTION",
     direction: signal.sinal,
     horarioEntrada: signal.horarioEntrada,
     balanceBefore,
     postEntryBalance,
     expirationAtMs: signal.expirationAtMs,
-    hasOverlappingTrade: false,
+    hasOverlappingTrade: hasExistingActive,
   };
 
-  const nextChecks = [...updatedExisting, checkPayload].slice(-6);
+  const nextChecks = [newCheck, ...existingChecks].slice(0, 6);
   await chrome.storage.local.set({ pendingResultChecks: nextChecks });
-  await rescheduleNextResultAlarm(nextChecks);
+  await scheduleNextResultAlarm(nextChecks);
 }
 
 async function executeTradeOnBroker(signal, options = {}) {
-  if (!options.isManualTest && executingCandleKey === signal.candleKey) return { ok: false, statusText: "Entrada já em execução." };
-  if (!options.isManualTest) executingCandleKey = signal.candleKey;
-  try {
-    return await executeTradeOnBrokerOnce(signal, options);
-  } finally {
-    if (executingCandleKey === signal.candleKey) executingCandleKey = "";
-  }
-}
-
-async function executeTradeOnBrokerOnce(signal, options = {}) {
+  const generation = executionGeneration;
   const settings = await getSettings();
   const isManualTest = Boolean(options.isManualTest);
-  const isConfirmedSimulation = Boolean(signal.isSimulation && signal.confirmedByUser);
+  const isConfirmedSimulation = Boolean(
+    signal.isSimulation && signal.confirmedByUser
+  );
+  const targetBroker =
+    signal.broker === "AVALON"
+      ? "AVALON"
+      : signal.broker === "POCKET_OPTION"
+      ? "POCKET_OPTION"
+      : undefined;
+  const brokerUrls = resolveBrokerUrls(targetBroker);
+  const brokerName = targetBroker
+    ? getBrokerDisplayName(targetBroker)
+    : "Corretora";
 
   if (!settings.enabled && !isManualTest) {
     const status = await saveStatus(
@@ -171,63 +262,134 @@ async function executeTradeOnBrokerOnce(signal, options = {}) {
     !isConfirmedSimulation
   ) {
     const status = await saveStatus(
-      "Simulação pronta: clique em 'COMPRAR/VENDER NA PRÓXIMA VELA' no painel para agendar na virada da vela.",
+      "Simulação pronta: clique em 'COMPRAR/VENDER' no painel para agendar o clique na virada.",
       { pendingSignal: null }
     );
     return { ok: false, statusText: status.lastStatusText };
   }
 
-  if (!isManualTest && settings.lastExecutedCandleKey === signal.candleKey) {
-    const status = await saveStatus(
-      `Trava anti-duplicação: vela ${signal.horarioEntrada} já executada.`,
-      { pendingSignal: null }
-    );
-    return { ok: false, statusText: status.lastStatusText };
+  if (!isManualTest) {
+    if (
+      settings.lastExecutedCandleKey === signal.candleKey ||
+      executionInFlightKey === signal.candleKey
+    ) {
+      const status = await saveStatus(
+        `Trava anti-duplicação: vela ${signal.horarioEntrada} já executada.`,
+        { pendingSignal: null }
+      );
+      return { ok: false, statusText: status.lastStatusText };
+    }
+    executionInFlightKey = signal.candleKey;
   }
 
-  // Exact final timing guard so click never fires >250ms before executeAtMs
-  if (!isManualTest && typeof signal.executeAtMs === "number") {
-    const remaining = signal.executeAtMs - Date.now();
-    if (remaining > 250 && remaining <= 20000) {
-      await new Promise((r) => setTimeout(r, remaining));
+  // Exact timing guard so click fires precisely at executeAtMs (0s on turn or 1s before)
+  if (!isManualTest && !signal.executeNow && typeof signal.executeAtMs === "number") {
+    const rawRemaining = signal.executeAtMs - Date.now();
+    const isAvalonScheduled =
+      getBrokerKey(signal.broker) === "AVALON" && settings.focusCanvasTab;
+    const focusLeadMs = isAvalonScheduled ? 160 : 0;
+    const waitMs = Math.max(0, rawRemaining - focusLeadMs);
+    if (waitMs > 120 && rawRemaining <= 20000) {
+      await new Promise((r) => setTimeout(r, waitMs));
     }
   }
 
-  const pocketTabs = await chrome.tabs.query({ url: BROKER_TAB_URLS });
-
-  if (!pocketTabs.length || !pocketTabs[0].id) {
-    const status = await saveStatus(
-      "Nenhuma aba da Pocket Option aberta para executar o clique.",
-      { pendingSignal: null }
-    );
-    return { ok: false, statusText: status.lastStatusText };
-  }
-
-  const targetTab = pocketTabs.find((t) => t.active) || pocketTabs[0];
-  const enforceOnlyDemo =
-    isManualTest || signal.isSimulation ? true : settings.onlyDemo;
-  const effectiveMinPayout =
-    isManualTest || signal.isSimulation ? 0 : settings.minPayout;
+  let previousTabId = null;
+  let temporarilyFocusedAvalon = false;
 
   try {
-    const response = await sendTradeToTabWithAutoInject(targetTab.id, {
+    const brokerTabs = await chrome.tabs.query({ url: brokerUrls });
+
+    if (!brokerTabs.length || !brokerTabs[0].id) {
+      const status = await saveStatus(
+        `Nenhuma aba da ${brokerName} aberta para executar o clique.`,
+        { pendingSignal: null }
+      );
+      return { ok: false, statusText: status.lastStatusText };
+    }
+
+    const targetTab =
+      brokerTabs.find((t) => t.active) ||
+      brokerTabs.sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0))[0];
+
+    const isAvalonTab =
+      targetBroker === "AVALON" ||
+      (targetTab.url && /avalonbroker\.com/i.test(targetTab.url));
+
+    // Background WebGL/Canvas tabs in Chrome pause rAF & throttle timers to 1000ms+.
+    // Briefly bring Avalon tab forward for ~180ms when needed, then return to user's tab.
+    if (isAvalonTab && settings.focusCanvasTab && !targetTab.active && targetTab.windowId) {
+      try {
+        const activeTabs = await chrome.tabs.query({
+          active: true,
+          windowId: targetTab.windowId,
+        });
+        if (activeTabs.length && activeTabs[0].id && activeTabs[0].id !== targetTab.id) {
+          previousTabId = activeTabs[0].id;
+        }
+        await chrome.tabs.update(targetTab.id, { active: true });
+        temporarilyFocusedAvalon = true;
+        await new Promise((r) => setTimeout(r, 170));
+      } catch {
+        // Proceed even if focus switch was skipped
+      }
+    }
+
+    if (!isManualTest) {
+      const latest = await getSettings();
+      if (generation !== executionGeneration || !latest.enabled) return { ok: false, statusText: "Entrada cancelada." };
+    }
+    const enforceOnlyDemo = isManualTest || signal.isSimulation ? true : settings.onlyDemo;
+    const effectiveMinPayout =
+      isManualTest || signal.isSimulation ? 0 : settings.minPayout;
+
+    const tradePayload = {
       type: "EXECUTE_POCKET_TRADE",
       direction: signal.sinal,
       candleKey: signal.candleKey,
       horarioEntrada: signal.horarioEntrada,
       onlyDemo: enforceOnlyDemo,
+      avalonDemoConfirmed: Boolean(settings.avalonDemoConfirmed),
+      avalonCalibration: settings.avalonCalibration,
       minPayout: effectiveMinPayout,
-    });
+    };
+
+    let response = await sendTradeToTabWithAutoInject(
+      targetTab.id,
+      tradePayload,
+      0
+    );
+
+    if (
+      (!response || !response.ok) &&
+      (response?.needsIframeDispatch || response?.needsCalibration)
+    ) {
+      const subRes = await tryExecuteInSubframes(
+        targetTab.id,
+        tradePayload,
+        response
+      );
+      if (subRes && subRes.ok) {
+        response = subRes;
+      }
+    }
+
+    if (temporarilyFocusedAvalon && previousTabId) {
+      await new Promise((r) => setTimeout(r, 130));
+      chrome.tabs.update(previousTabId, { active: true }).catch(() => {});
+    }
 
     if (response && response.ok) {
-      const execTimestamp = Date.now();
-      const atrasoExecucaoMs =
+      const execDelayMs =
         typeof signal.executeAtMs === "number"
-          ? Math.max(0, execTimestamp - signal.executeAtMs)
+          ? Math.max(0, Date.now() - signal.executeAtMs)
           : 0;
+      const respBrokerLabel = response.brokerLabel || brokerName;
+
       const msg = isManualTest
-        ? `Teste OK: clicou em ${signal.sinal} na Pocket Option [${response.accountType || "Demo"}]`
-        : `Executado ${signal.sinal} (${signal.horarioEntrada}) na Pocket Option [${response.accountType || "Conta"}]`;
+        ? `Teste OK: clicou em ${signal.sinal} na ${respBrokerLabel} [${response.accountType || "Demo"}]`
+        : `Executado ${signal.sinal} (${signal.horarioEntrada}) na ${respBrokerLabel} [${response.accountType || "Conta"}]`;
+
       await saveStatus(msg, {
         pendingSignal: null,
         ...(isManualTest ? {} : { lastExecutedCandleKey: signal.candleKey }),
@@ -239,11 +401,15 @@ async function executeTradeOnBrokerOnce(signal, options = {}) {
           candleKey: signal.candleKey,
           sinal: signal.sinal,
           horarioEntrada: signal.horarioEntrada,
-          atrasoExecucaoMs,
+          atrasoExecucaoMs: execDelayMs,
           precoEfetivoEntrada: response.effectivePrice || undefined,
+          broker: response.broker || targetBroker || "POCKET_OPTION",
         });
         void scheduleResultVerification(
-          signal,
+          {
+            ...signal,
+            broker: response.broker || targetBroker || "POCKET_OPTION",
+          },
           targetTab.id,
           response.balanceBefore
         );
@@ -253,19 +419,57 @@ async function executeTradeOnBrokerOnce(signal, options = {}) {
     }
 
     const errMsg =
-      response?.error || "Não foi possível clicar no botão da Pocket Option.";
+      response?.error || `Não foi possível clicar no botão da ${brokerName}.`;
     await saveStatus(errMsg, { pendingSignal: null });
-    return { ok: false, statusText: errMsg };
+    return {
+      ok: false,
+      needsCalibration: Boolean(response?.needsCalibration),
+      statusText: errMsg,
+    };
   } catch {
-    const errMsg =
-      "Não foi possível conectar na aba da Pocket Option. Verifique se a aba está aberta no gráfico e recarregue (F5).";
+    if (temporarilyFocusedAvalon && previousTabId) {
+      chrome.tabs.update(previousTabId, { active: true }).catch(() => {});
+    }
+    const errMsg = `Não foi possível conectar na aba da ${brokerName}. Verifique se o gráfico está aberto e recarregue (F5).`;
     await saveStatus(errMsg, { pendingSignal: null });
     return { ok: false, statusText: errMsg };
+  } finally {
+    if (!isManualTest && executionInFlightKey === signal.candleKey) {
+      executionInFlightKey = "";
+    }
+  }
+}
+
+async function startAvalonCalibrationFlow() {
+  const avalonTabs = await chrome.tabs.query({ url: AVALON_TAB_URLS });
+  if (!avalonTabs.length || !avalonTabs[0].id) {
+    const status = await saveStatus(
+      "Abra a aba da Avalon Broker (trade.avalonbroker.com/traderoom) antes de calibrar."
+    );
+    return { ok: false, statusText: status.lastStatusText };
+  }
+
+  const targetTab = avalonTabs.find((t) => t.active) || avalonTabs[0];
+  try {
+    await chrome.tabs.update(targetTab.id, { active: true });
+    await sendTradeToTabWithAutoInject(
+      targetTab.id,
+      { type: "START_AVALON_CALIBRATION" },
+      0
+    );
+    const status = await saveStatus(
+      "Calibração aberta na aba da Avalon: clique 1x em COMPRAR (Acima) e 1x em VENDER (Abaixo)."
+    );
+    return { ok: true, statusText: status.lastStatusText };
+  } catch {
+    const status = await saveStatus(
+      "Recarregue a aba da Avalon (F5) e clique em Calibrar novamente."
+    );
+    return { ok: false, statusText: status.lastStatusText };
   }
 }
 
 async function clearScheduledExecution() {
-  scheduledCandleKey = "";
   if (scheduledTimerId !== null) {
     clearTimeout(scheduledTimerId);
     scheduledTimerId = null;
@@ -277,27 +481,49 @@ async function clearScheduledExecution() {
   }
 }
 
+async function checkPendingSignalDue() {
+  const settings = await getSettings();
+  const pending = settings.pendingSignal;
+  if (!pending || (pending.sinal !== "COMPRA" && pending.sinal !== "VENDA")) {
+    return;
+  }
+  if (settings.lastExecutedCandleKey === pending.candleKey) {
+    await chrome.storage.local.set({ pendingSignal: null });
+    return;
+  }
+
+  const remainingMs = (pending.executeAtMs || 0) - Date.now();
+  if (remainingMs <= 12000) {
+    await clearScheduledExecution();
+    scheduledCandleKey = pending.candleKey;
+    await executeTradeOnBroker(pending);
+  }
+}
+
 async function scheduleSignalForCandleTurn(sig) {
+  if (executionInFlightKey === sig.candleKey) return { ok: false, statusText: "Entrada já em execução; repetição bloqueada." };
   const settings = await getSettings();
   const isConfirmedSimulation = Boolean(sig.isSimulation && sig.confirmedByUser);
 
   if (!settings.enabled) {
-    await saveStatus("Sinal ignorado: auto-execução pausada na extensão.");
-    return { ok: false, statusText: "Auto-execução pausada na extensão." };
+    const status = await saveStatus(
+      "Sinal ignorado: auto-execução pausada na extensão."
+    );
+    return { ok: false, statusText: status.lastStatusText };
   }
 
   if (sig.isSimulation && !settings.allowSimulation && !isConfirmedSimulation) {
-    await saveStatus(
-      "Simulação pronta: clique em 'COMPRAR/VENDER NA PRÓXIMA VELA' no painel para agendar o clique na virada da vela."
+    const status = await saveStatus(
+      "Simulação pronta: clique em 'COMPRAR/VENDER' no painel para agendar o clique."
     );
-    return { ok: false, statusText: "Simulação bloqueada pela configuração da extensão." };
+    return { ok: false, statusText: status.lastStatusText };
   }
 
   if (settings.lastExecutedCandleKey === sig.candleKey) {
-    await saveStatus(
+    const status = await saveStatus(
       `Trava anti-duplicação: vela ${sig.horarioEntrada} já executada.`
     );
-    return { ok: false, statusText: "Vela já executada; repetição bloqueada." };
+    return { ok: false, statusText: status.lastStatusText };
   }
 
   await clearScheduledExecution();
@@ -310,7 +536,7 @@ async function scheduleSignalForCandleTurn(sig) {
       : now;
   const delayMs = Math.max(0, targetMs - now);
 
-  if (delayMs <= 400) {
+  if (delayMs <= 250 || sig.executeNow) {
     return await executeTradeOnBroker(sig);
   }
 
@@ -319,12 +545,14 @@ async function scheduleSignalForCandleTurn(sig) {
   });
 
   const remainingSec = Math.ceil(delayMs / 1000);
+  const brokerName = getBrokerDisplayName(sig.broker);
   const status = await saveStatus(
-    `Agendado ${sig.sinal} para virada da vela ${sig.horarioEntrada} (em ${remainingSec}s). Aguarde sem fechar a Pocket Option.`
+    `Agendado ${sig.sinal} (${brokerName}) às ${sig.horarioEntrada} (em ${remainingSec}s).`
   );
 
-  // Persist a wake-up even for short schedules: MV3 can suspend the worker.
-  await chrome.alarms.create(ALARM_NAME, { when: targetMs });
+  // Use both in-memory timer (kept alive by orbit-bridge port) and alarm backup
+  const wakeAtMs = Math.max(now + 1000, targetMs - 8000);
+  await chrome.alarms.create(ALARM_NAME, { when: wakeAtMs });
 
   scheduledTimerId = setTimeout(() => {
     scheduledTimerId = null;
@@ -332,8 +560,20 @@ async function scheduleSignalForCandleTurn(sig) {
       executeTradeOnBroker(sig);
     }
   }, delayMs);
+
   return { ok: true, statusText: status.lastStatusText };
 }
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== "orbit-keepalive") return;
+  void chrome.storage.local.set({ lastOrbitBridgeAt: Date.now() });
+  port.onMessage.addListener((msg) => {
+    if (msg && msg.type === "KEEPALIVE_PING") {
+      void chrome.storage.local.set({ lastOrbitBridgeAt: Date.now() });
+      void checkPendingSignalDue();
+    }
+  });
+});
 
 chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name === ALARM_NAME) {
@@ -344,11 +584,12 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     }
 
     const remainingMs = Math.max(0, (pending.executeAtMs || 0) - Date.now());
-    scheduledCandleKey = pending.candleKey;
-
-    if (remainingMs <= 400) {
+    if (remainingMs <= 20000) {
+      await clearScheduledExecution();
+      scheduledCandleKey = pending.candleKey;
       await executeTradeOnBroker(pending);
     } else {
+      scheduledCandleKey = pending.candleKey;
       if (scheduledTimerId !== null) {
         clearTimeout(scheduledTimerId);
       }
@@ -364,31 +605,41 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
 
   if (alarm.name === RESULT_ALARM_NAME) {
     const settings = await getSettings();
-    const checks = Array.isArray(settings.pendingResultChecks)
-      ? settings.pendingResultChecks
-      : [];
+    const checks = settings.pendingResultChecks || [];
     if (!checks.length) return;
 
-    const now = Date.now();
-    const dueChecks = checks.filter((c) => c && c.expirationAtMs <= now + 800);
-    const remainingChecks = checks.filter((c) => c && c.expirationAtMs > now + 800);
+    const nowMs = Date.now();
+    const dueChecks = checks.filter(
+      (c) => typeof c.expirationAtMs === "number" && nowMs >= c.expirationAtMs
+    );
+    const remainingChecks = checks.filter(
+      (c) => typeof c.expirationAtMs === "number" && nowMs < c.expirationAtMs
+    );
 
     await chrome.storage.local.set({ pendingResultChecks: remainingChecks });
-    await rescheduleNextResultAlarm(remainingChecks);
+    await scheduleNextResultAlarm(remainingChecks);
 
     if (!dueChecks.length) return;
 
-    const pocketTabs = await chrome.tabs.query({ url: BROKER_TAB_URLS });
-    if (!pocketTabs.length || !pocketTabs[0].id) return;
-    const targetTab = pocketTabs.find((t) => t.active) || pocketTabs[0];
-
     for (const check of dueChecks) {
-      if (check.hasOverlappingTrade) {
-        // Overlapping trades confound balance delta; let visual verification evaluate accurately.
-        continue;
-      }
+      const targetUrls = resolveBrokerUrls(check.broker);
+      const brokerTabs = await chrome.tabs.query({ url: targetUrls });
+      if (!brokerTabs.length || !brokerTabs[0].id) continue;
+      const targetTab = brokerTabs.find((t) => t.active) || brokerTabs[0];
 
       try {
+        if (check.hasOverlappingTrade) {
+          const quoteRes = await sendTradeToTabWithAutoInject(targetTab.id, {
+            type: "READ_POCKET_QUOTE",
+          });
+          if (quoteRes?.price) {
+            await saveStatus(
+              `Vencimento atingido (${check.horarioEntrada}): cotação final ${quoteRes.price} — validando no painel.`
+            );
+          }
+          continue;
+        }
+
         const res = await sendTradeToTabWithAutoInject(targetTab.id, {
           type: "CHECK_POCKET_TRADE_RESULT",
           direction: check.direction,
@@ -403,14 +654,14 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
             res.resultado === "LOSS" ||
             res.resultado === "EMPATE")
         ) {
-          const resultLabel =
+          const outcomeLabel =
             res.resultado === "WIN"
               ? "ACERTO (WIN)"
-              : res.resultado === "EMPATE"
-                ? "EMPATE"
-                : "PERDA (LOSS)";
+              : res.resultado === "LOSS"
+              ? "PERDA (LOSS)"
+              : "EMPATE";
           await saveStatus(
-            `Resultado registrado (${check.horarioEntrada}): ${resultLabel}${res.candleColor ? ` · Vela ${res.candleColor}` : ""}`
+            `Resultado registrado (${check.horarioEntrada}): ${outcomeLabel}${res.candleColor ? ` · Vela ${res.candleColor}` : ""}`
           );
           await notifyOrbitTabs({
             type: "ORBIT_EXTENSION_TRADE_RESULT",
@@ -438,6 +689,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
 
   if (message.type === "GET_EXTENSION_STATE") {
+    if (message.fromOrbitBridge) {
+      void chrome.storage.local.set({ lastOrbitBridgeAt: Date.now() });
+    }
     getSettings().then((state) => sendResponse(state));
     return true;
   }
@@ -449,6 +703,12 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (typeof message.allowSimulation === "boolean") {
       next.allowSimulation = message.allowSimulation;
     }
+    if (typeof message.avalonDemoConfirmed === "boolean") {
+      next.avalonDemoConfirmed = message.avalonDemoConfirmed;
+    }
+    if (typeof message.focusCanvasTab === "boolean") {
+      next.focusCanvasTab = message.focusCanvasTab;
+    }
     if (typeof message.minPayout === "number" && Number.isFinite(message.minPayout)) {
       next.minPayout = Math.max(0, Math.min(99, Math.round(message.minPayout)));
     }
@@ -459,23 +719,49 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true;
   }
 
-  if (message.type === "CANCEL_SCHEDULED_SIGNAL") {
-    clearScheduledExecution()
+  if (message.type === "SAVE_AVALON_CALIBRATION" && message.calibration) {
+    chrome.storage.local
+      .set({ avalonCalibration: message.calibration })
       .then(() =>
-        saveStatus("Agendamento cancelado pelo usuário.", { pendingSignal: null })
+        saveStatus(
+          "Botões da Avalon calibrados com sucesso! Use os botões Testar COMPRA / VENDA."
+        )
       )
       .then(() => sendResponse({ ok: true }));
     return true;
   }
 
+  if (message.type === "START_AVALON_CALIBRATION") {
+    startAvalonCalibrationFlow().then((res) => sendResponse(res));
+    return true;
+  }
+
+  if (message.type === "CANCEL_SCHEDULED_SIGNAL") {
+    executionGeneration += 1;
+    scheduledCandleKey = "";
+    clearScheduledExecution()
+      .then(() =>
+        saveStatus("Agendamento cancelado pelo usuário.", { pendingSignal: null })
+      )
+      .then((status) =>
+        sendResponse({ ok: true, statusText: status.lastStatusText })
+      );
+    return true;
+  }
+
   if (message.type === "TEST_EXTENSION_CLICK") {
     const direction = message.direction === "VENDA" ? "VENDA" : "COMPRA";
+    const broker =
+      message.broker === "AVALON" || message.broker === "POCKET_OPTION"
+        ? message.broker
+        : undefined;
     executeTradeOnBroker(
       {
         sinal: direction,
         candleKey: `test-${Date.now()}`,
         horarioEntrada: "TESTE",
         isSimulation: true,
+        broker,
       },
       { isManualTest: true }
     ).then((res) => sendResponse(res));
@@ -489,17 +775,18 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       (sig.sinal !== "COMPRA" && sig.sinal !== "VENDA") ||
       typeof sig.candleKey !== "string"
     ) {
-      sendResponse({ ok: false, error: "Sinal inválido." });
+      sendResponse({ ok: false, statusText: "Sinal inválido." });
       return false;
     }
 
     scheduleSignalForCandleTurn(sig)
-      .then(sendResponse)
-      .catch(async () => {
-        const statusText = "Falha ao agendar a entrada. Recarregue a extensão e tente novamente na conta Demo.";
-        await saveStatus(statusText);
-        sendResponse({ ok: false, statusText });
-      });
+      .then((res) => sendResponse(res))
+      .catch(() =>
+        sendResponse({
+          ok: false,
+          statusText: "Erro ao agendar sinal na extensão.",
+        })
+      );
     return true;
   }
 

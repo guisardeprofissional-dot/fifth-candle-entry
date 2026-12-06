@@ -31,6 +31,7 @@ export async function analyzeImageJson(opts: {
   system?: string;
   prompt: string;
   imageDataUrl: string;
+  additionalImageDataUrls?: string[];
   schema: GeminiSchema;
 }): Promise<string> {
   const stream = await streamResponse({
@@ -43,6 +44,9 @@ export async function analyzeImageJson(opts: {
         content: [
           { type: "input_text", text: opts.prompt },
           { type: "input_image", image_url: opts.imageDataUrl, detail: "auto" },
+          ...(opts.additionalImageDataUrls ?? []).map((image_url) => ({
+            type: "input_image" as const, image_url, detail: "auto" as const,
+          })),
         ],
       },
     ],
@@ -77,12 +81,14 @@ export function createGatewayGenAI() {
           ? req.contents.flatMap((c) => c.parts)
           : req.contents.parts;
         const prompt = parts.map((p) => p.text).filter(Boolean).join("\n\n");
-        const img = parts.find((p) => p.inlineData)?.inlineData;
+        const images = parts.flatMap((p) => p.inlineData ? [p.inlineData] : []);
+        const img = images[0];
         if (!img) throw new Error("Imagem ausente.");
         const text = await analyzeImageJson({
           ...(req.config?.systemInstruction ? { system: req.config.systemInstruction } : {}),
           prompt,
           imageDataUrl: `data:${img.mimeType};base64,${img.data}`,
+          additionalImageDataUrls: images.slice(1).map((image) => `data:${image.mimeType};base64,${image.data}`),
           schema: req.config?.responseSchema ?? { type: "object", properties: {} },
         });
         return { text };

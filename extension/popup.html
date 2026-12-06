@@ -5,7 +5,7 @@
     <title>Orbit Trader Executor</title>
     <style>
       body {
-        width: 320px;
+        width: 340px;
         margin: 0;
         padding: 16px;
         background: #090d16;
@@ -42,6 +42,7 @@
         width: 16px;
         height: 16px;
         accent-color: #10b981;
+        flex-shrink: 0;
       }
       input[type="number"] {
         width: 64px;
@@ -52,24 +53,62 @@
         padding: 4px 8px;
         font-family: monospace;
       }
-      .btn-test {
+      .test-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+      .btn-test-buy,
+      .btn-test-sell {
         width: 100%;
-        padding: 9px 12px;
+        padding: 9px 10px;
         border: 0;
         border-radius: 8px;
+        font-weight: 700;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .btn-test-buy {
         background: #10b981;
         color: #020617;
-        font-weight: 700;
+      }
+      .btn-test-buy:hover {
+        background: #34d399;
+      }
+      .btn-test-sell {
+        background: #f43f5e;
+        color: #fff;
+      }
+      .btn-test-sell:hover {
+        background: #fb7185;
+      }
+      .btn-test-buy:disabled,
+      .btn-test-sell:disabled {
+        opacity: 0.6;
+        cursor: wait;
+      }
+      .btn-secondary {
+        width: 100%;
+        padding: 8px 12px;
+        border: 1px solid #334155;
+        border-radius: 8px;
+        background: #1e293b;
+        color: #f1f5f9;
+        font-weight: 600;
         font-size: 12px;
         cursor: pointer;
         margin-bottom: 10px;
       }
-      .btn-test:hover {
-        background: #34d399;
+      .btn-secondary:hover {
+        background: #334155;
       }
-      .btn-test:disabled {
-        opacity: 0.6;
-        cursor: wait;
+      .cal-status {
+        font-size: 11px;
+        color: #94a3b8;
+        margin-top: 6px;
+        display: flex;
+        justify-content: space-between;
       }
       .status-title {
         font-size: 11px;
@@ -93,25 +132,45 @@
         <input id="opt-enabled" type="checkbox" />
       </label>
       <label class="row">
-        <span>Modo Demo Seguro (só QT Demo)</span>
+        <span>Modo Demo Seguro (só Demo/Treinamento)</span>
         <input id="opt-demo" type="checkbox" />
       </label>
       <label class="row">
-        <span>Executar no botão Simulação</span>
+        <span>Confirmar Treinamento na Avalon (Canvas)</span>
+        <input id="opt-avalon-demo" type="checkbox" />
+      </label>
+      <label class="row">
+        <span>Focar aba Avalon rápida ao clicar (Canvas)</span>
+        <input id="opt-focus-canvas" type="checkbox" />
+      </label>
+      <label class="row">
+        <span>Executar na Simulação</span>
         <input id="opt-sim" type="checkbox" />
       </label>
       <label class="row">
         <span>Payout mínimo (%)</span>
         <input id="opt-payout" type="number" min="0" max="99" />
       </label>
+      <div class="cal-status">
+        <span>Botões Avalon (Canvas):</span>
+        <strong id="avalon-cal-status">Não calibrado</strong>
+      </div>
+      <div class="cal-status">
+        <span>Painel Orbit Trader:</span>
+        <strong id="orbit-bridge-status">Aguardando painel</strong>
+      </div>
     </div>
 
-    <div style="display:flex;gap:8px">
-      <button id="btn-test-click" type="button" class="btn-test">
-        Testar COMPRA (Demo)
+    <button id="btn-calibrate-avalon" type="button" class="btn-secondary">
+      Calibrar Botões Avalon (Acima / Abaixo)
+    </button>
+
+    <div class="test-grid">
+      <button id="btn-test-buy" type="button" class="btn-test-buy">
+        Testar COMPRA
       </button>
-      <button id="btn-test-sell" type="button" class="btn-test" style="background:#f43f5e;color:#fff">
-        Testar VENDA (Demo)
+      <button id="btn-test-sell" type="button" class="btn-test-sell">
+        Testar VENDA
       </button>
     </div>
 

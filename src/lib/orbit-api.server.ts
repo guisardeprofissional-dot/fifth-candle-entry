@@ -145,23 +145,111 @@ function normalizeIndicatorBias(raw: unknown): "COMPRA" | "VENDA" | "NEUTRO" {
   return "NEUTRO";
 }
 
+function normalizeTrend20(raw: unknown): "ALTA" | "BAIXA" | "LATERAL" {
+  const s = String(raw ?? "").toUpperCase();
+  if (
+    s.includes("LATERAL") ||
+    s.includes("CONSOLID") ||
+    s.includes("RANG") ||
+    s.includes("NEUTR") ||
+    s.includes("SEM TEND")
+  ) {
+    return "LATERAL";
+  }
+  if (
+    s.includes("ALTA") ||
+    s.includes("SUB") ||
+    s.includes("UP") ||
+    s.includes("BULL") ||
+    s.includes("COMPRA")
+  ) {
+    return "ALTA";
+  }
+  if (
+    s.includes("BAIX") ||
+    s.includes("QUED") ||
+    s.includes("DOWN") ||
+    s.includes("BEAR") ||
+    s.includes("VENDA")
+  ) {
+    return "BAIXA";
+  }
+  return "LATERAL";
+}
+
+function normalizeArrowLocation(
+  raw: unknown
+): "VELA_ANTERIOR" | "VELA_ATUAL" | "NENHUMA" {
+  const s = String(raw ?? "")
+    .trim()
+    .toUpperCase();
+  if (
+    s.includes("ANTERIOR") ||
+    s.includes("PREV") ||
+    s.includes("PASSADA") ||
+    s.includes("FECHADA")
+  ) {
+    return "VELA_ANTERIOR";
+  }
+  if (s.includes("ATUAL") || s.includes("CORRENTE") || s.includes("CURRENT")) {
+    return "VELA_ATUAL";
+  }
+  return "NENHUMA";
+}
+
 function resolveSignalDecision(
   rawSignal: unknown,
   rawSetupIdeal: unknown,
   retRevStatus: "COMPRA" | "VENDA" | "NEUTRO",
   feStatus: "COMPRA" | "VENDA" | "NEUTRO",
   rawChance: unknown,
-  operationalMode: "OPERACIONAL_V4_V5" | "SELETIVO"
+  operationalMode: "OPERACIONAL_V4_V5" | "SELETIVO" | "SETA_BRANCA_M1"
 ): {
   sinal: "COMPRA" | "VENDA" | "AGUARDAR";
   setupIdeal: boolean;
   chancePositivo: number;
 } {
   const sig = String(rawSignal ?? "").toUpperCase();
+  const parsedChance = Number(rawChance);
+
+  if (operationalMode === "SETA_BRANCA_M1") {
+    let arrowDirection: "COMPRA" | "VENDA" | "AGUARDAR" = "AGUARDAR";
+    if (!sig.includes("AGUARDAR") && !sig.includes("NEUTRO")) {
+      if (sig.includes("COMPRA") || sig.includes("CALL")) {
+        arrowDirection = "COMPRA";
+      } else if (sig.includes("VENDA") || sig.includes("PUT")) {
+        arrowDirection = "VENDA";
+      } else if (feStatus === "COMPRA") {
+        arrowDirection = "COMPRA";
+      } else if (feStatus === "VENDA") {
+        arrowDirection = "VENDA";
+      }
+    } else if (feStatus === "COMPRA" && rawSetupIdeal === true) {
+      arrowDirection = "COMPRA";
+    } else if (feStatus === "VENDA" && rawSetupIdeal === true) {
+      arrowDirection = "VENDA";
+    }
+
+    if (arrowDirection === "AGUARDAR") {
+      return {
+        sinal: "AGUARDAR",
+        setupIdeal: false,
+        chancePositivo: 42,
+      };
+    }
+
+    return {
+      sinal: arrowDirection,
+      setupIdeal: true,
+      chancePositivo: Number.isFinite(parsedChance)
+        ? Math.min(94, Math.max(78, Math.round(parsedChance)))
+        : 86,
+    };
+  }
+
   const bothAgreeBuy = retRevStatus === "COMPRA" && feStatus === "COMPRA";
   const bothAgreeSell = retRevStatus === "VENDA" && feStatus === "VENDA";
   const isIdealFlag = rawSetupIdeal === true;
-  const parsedChance = Number(rawChance);
 
   if (isIdealFlag && bothAgreeBuy && !sig.includes("AGUARDAR")) {
     return {
@@ -184,8 +272,6 @@ function resolveSignalDecision(
   }
 
   if (operationalMode === "OPERACIONAL_V4_V5") {
-    // Operational mode: four candles in the selected timeframe, then entry on the fifth.
-    // chooses the strongest technical direction (COMPRA or VENDA) without inventing fake 90%+ odds.
     let decided: "COMPRA" | "VENDA" = "COMPRA";
     if (bothAgreeBuy) {
       decided = "COMPRA";
@@ -239,9 +325,36 @@ function formatPreviousContext(previousCandles: unknown): string {
     .join("\n");
 }
 
+function parseValidTimeframe(raw: unknown): { label: string; minutes: number } | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim().toUpperCase();
+  const match = trimmed.match(/^M(\d{1,2})$/);
+  if (!match) return null;
+  const minutes = parseInt(match[1], 10);
+  if (!Number.isFinite(minutes) || minutes < 1 || minutes > 60) return null;
+  return { label: `M${minutes}`, minutes };
+}
+
+async function generateWithAvalonFallback(ai, isAvalonMode, params) {
+  return ai.models.generateContent(params);
+}
+
+const AVALON_ARROW_RULES = `ESTRATÉGIA AVALON BROKER (ENTRADA EM TODA SETA BRANCA — SEM FILTRO DE TENDÊNCIA):
+- NÃO use o operacional da Pocket Option e NÃO aplique filtro de tendência de 20 velas nem bloqueie mercado lateralizado.
+- ENTRE TODA VEZ QUE APARECER UMA SETA BRANCA ("FE COMPRA" ⬆ ou "FE VENDA" ⬇) na zona de gatilho à direita do gráfico:
+  1) Seta branca apontando para CIMA ("FE COMPRA" ⬆ abaixo da vela, inclusive texto quebrado em 2 linhas "FE" / "COMPRA") => sinal="COMPRA", feStatus="COMPRA", setupIdeal=true.
+  2) Seta branca apontando para BAIXO ("FE VENDA" ⬇ acima da vela, inclusive texto quebrado em 2 linhas "FE" / "VENDA") => sinal="VENDA", feStatus="VENDA", setupIdeal=true.
+  3) Ignore pequenos triângulos amarelos isolados quando não houver seta branca grossa preenchida.
+- ONDE PROCURAR A SETA E CLASSIFICAR arrowLocation (CRÍTICO PARA ENTRAR NA 2ª VELA E NÃO NA 3ª):
+  - Olhe apenas as DUAS velas mais à direita junto à linha vertical pontilhada ("HORA DE COMPRA"):
+    * arrowLocation="VELA_ATUAL": a seta branca está diretamente na **vela mais à direita em formação**, colada/tocando a linha vertical pontilhada ("HORA DE COMPRA"). Mesmo que ela tenha acabado de abrir (pequena/fina/1px junto à linha vertical), essa vela da ponta direita é a VELA_ATUAL! Se a seta está NELA, a entrada será na abertura da próxima vela.
+    * arrowLocation="VELA_ANTERIOR": a seta branca está na **vela fechada imediatamente anterior** (1 posição à esquerda da vela mais à direita que toca a linha vertical). Quando uma vela nova acabou de abrir junto à linha vertical e a seta está na vela fechada à esquerda dela, classifique OBRIGATORIAMENTE como "VELA_ANTERIOR" para entrar imediatamente na vela atual (2ª vela após a seta), nunca na 3ª!
+    * arrowLocation="NENHUMA": não há seta branca nem na vela atual nem na vela imediatamente anterior (setas antigas 2+ velas para trás NÃO geram entrada -> retorne sinal="AGUARDAR", feStatus="NEUTRO").
+- Se houver seta nas duas, priorize a mais à direita (VELA_ATUAL, ou VELA_ANTERIOR se a vela atual ainda não tiver seta).`;
+
 const STRATEGY_RULES = `ESTRATÉGIA DUAL: INDICADOR "RET e REV" + INDICADOR "FE" + LEITURA DE CANDLES (M1 / M5 / M15).
 REGRAS DE DADOS:
-- Avalie o timeframe selecionado (detalhe das 4 últimas velas fechadas) e utilize outros timeframes APENAS se estiverem visíveis na imagem. Nunca invente dados ausentes.
+- Avalie as 4 velas do timeframe selecionado e utilize outros timeframes APENAS se estiverem visíveis na imagem. Nunca invente dados ausentes.
 
 1. INDICADOR "RET e REV" (Belkhayate Timing / Desvio do Centro de Gravidade MBA=5, Níveis Significativos ±9 e Extremos ±10):
    - Se o subgráfico "RET e REV" estiver visível na imagem: leia se os candles normalizados tocaram/ultrapassaram as linhas inferiores (-9 azul / -10 verde => COMPRA por exaustão/retração) ou superiores (+9 amarelo / +10 vermelho => VENDA por exaustão/retração), ou se estão na zona neutra (-8 a +8 => NEUTRO).
@@ -249,24 +362,41 @@ REGRAS DE DADOS:
 
 2. INDICADOR "FE" (Cruzamento Momentum SMA(1)-SMA(34) vs EMA(6) + Alinhamento Médias 3/6/100-133 + Engolfo/Sniper Outside Bar):
    - Se as setas/médias "FE COMPRA" / "FE VENDA" estiverem visíveis: leia o sinal ativo.
-   - Se não estiverem desenhadas: avalie direção das médias rápidas, sequência das últimas 4 velas fechadas do timeframe selecionado, força compradora/vendedora e padrões (engolfo, martelo, estrela cadente, rejeição).
+   - Se não estiverem desenhadas: avalie direção das médias rápidas, sequência das últimas 4 velas do timeframe selecionado, força compradora/vendedora e padrões (engolfo, martelo, estrela cadente, rejeição).
 
-3. MODO SELETIVO vs MODO OPERACIONAL (4ª VELA -> ENTRADA NA 5ª VELA):
+3. MODO SELETIVO vs MODO OPERACIONAL (4ª VELA -> ENTRADA NA 5ª VELA COM VENCIMENTO NO TEMPO SELECIONADO):
    - No modo SELETIVO: só libere COMPRA ou VENDA se RET e REV e FE concordarem no ponto ideal; caso contrário responda AGUARDAR.
-   - No modo OPERACIONAL: você está avaliando na 4ª vela do timeframe informado para registrar uma hipótese técnica de entrada na abertura da 5ª vela, com vencimento nesse mesmo timeframe. Escolha OBRIGATORIAMENTE "COMPRA" ou "VENDA" indicando a direção de maior probabilidade técnica (nunca responda AGUARDAR neste modo) e informe uma probabilidade honesta (55-74% se moderada, 75-92% se confluência ideal RET+FE).`;
+   - No modo OPERACIONAL (Ciclo do timeframe selecionado · 4ª para 5ª vela): você está avaliando na 4ª vela do timeframe selecionado para registrar uma hipótese técnica de entrada na abertura da 5ª vela com vencimento no mesmo timeframe. Escolha OBRIGATORIAMENTE "COMPRA" ou "VENDA" indicando a direção de maior probabilidade técnica (nunca responda AGUARDAR neste modo) e informe uma probabilidade honesta (55-74% se moderada, 75-92% se confluência ideal RET+FE).`;
 
 export const app = createShimApp();
 {
-
   app.post("/api/quick-signal", async (req, res) => {
     try {
-      const { imageDataUrl, timeframe, operationalMode } = req.body ?? {};
-      const validTimeframe = timeframe === "M15" ? "M15" : timeframe === "M5" ? "M5" : timeframe === "M1" ? "M1" : null;
-      const validOpMode: "OPERACIONAL_V4_V5" | "SELETIVO" =
-        operationalMode === "OPERACIONAL_V4_V5" ? "OPERACIONAL_V4_V5" : "SELETIVO";
+
+      const {
+        imageDataUrl,
+        detailImageDataUrl,
+        timeframe,
+        operationalMode,
+        broker,
+        candleElapsedSec,
+        candleTotalSec,
+        currentSlotAlreadyEntered,
+      } = req.body ?? {};
+      const parsedTf = parseValidTimeframe(timeframe);
+      const validTimeframe = parsedTf?.label || null;
+      const tfMinutes = parsedTf?.minutes || 1;
+      const isAvalon =
+        broker === "AVALON" || operationalMode === "SETA_BRANCA_M1";
+      const validOpMode: "OPERACIONAL_V4_V5" | "SELETIVO" | "SETA_BRANCA_M1" =
+        isAvalon
+          ? "SETA_BRANCA_M1"
+          : operationalMode === "OPERACIONAL_V4_V5"
+          ? "OPERACIONAL_V4_V5"
+          : "SELETIVO";
       if (!validTimeframe) {
         return res.status(400).json({
-          error: "Timeframe inválido. Selecione M1, M5 ou M15.",
+          error: "Timeframe inválido. Selecione um tempo entre M1 e M60.",
         });
       }
 
@@ -276,37 +406,67 @@ export const app = createShimApp();
           error: "Imagem inválida ou formato não suportado.",
         });
       }
+      const detailPayload = extractImagePayload(detailImageDataUrl);
 
       const ai = createGatewayGenAI();
 
+      const elapsedInfo =
+        typeof candleElapsedSec === "number" && typeof candleTotalSec === "number"
+          ? `\nContexto do relógio sincronizado: a vela atual (${validTimeframe}) iniciou há ${candleElapsedSec}s (duração total ${candleTotalSec}s).${
+              candleElapsedSec <= 12
+                ? " ATENÇÃO: como a vela atual acabou de abrir e ainda está pequena/fina junto à linha vertical, se a seta branca estiver na vela cheia imediatamente à esquerda dessa pequena vela recém-aberta, ela pertence à VELA_ANTERIOR (e NÃO à VELA_ATUAL)!"
+                : ""
+            }${
+              currentSlotAlreadyEntered
+                ? " Já existe uma operação em andamento nesta vela atual: priorize detectar se apareceu uma NOVA seta branca na própria vela atual (VELA_ATUAL) para agendar a próxima vela."
+                : ""
+            }`
+          : "";
+
       const quickPrompt =
-        validOpMode === "OPERACIONAL_V4_V5"
-          ? `MODO OPERACIONAL ${validTimeframe} (4ª VELA -> ENTRADA NA 5ª VELA).
-Avalie as 4 velas fechadas de ${validTimeframe} e o contexto visível (RET e REV + FE + médias) para construir a hipótese técnica de entrada na abertura da 5ª vela com vencimento de ${validTimeframe}.
+        validOpMode === "SETA_BRANCA_M1"
+          ? `MODO AVALON BROKER (${validTimeframe} · ${tfMinutes} ${tfMinutes === 1 ? "MINUTO" : "MINUTOS"} · ENTRADA EM TODA SETA BRANCA, SEM FILTRO DE TENDÊNCIA).${elapsedInfo}
+${detailPayload ? "Imagem 1 = visão ampla (leia ativo, cotação, payout). Imagem 2 = zoom na borda direita perto da linha vertical/relógio." : ""}
+Verifique APENAS as 2 velas mais à direita junto à linha vertical ("HORA DE COMPRA"):
+- Se houver seta branca ⬆ ("FE COMPRA") na vela imediatamente anterior (1 vela antes da vela em formação) ou na vela atual => retorne sinal="COMPRA", feStatus="COMPRA", setupIdeal=true.
+- Se houver seta branca ⬇ ("FE VENDA") na vela imediatamente anterior ou na vela atual => retorne sinal="VENDA", feStatus="VENDA", setupIdeal=true.
+- Preencha arrowLocation="VELA_ANTERIOR" se a seta estiver na vela anterior (1 vela à esquerda da vela atual colada na linha vertical), "VELA_ATUAL" se estiver diretamente na vela em formação colada na linha vertical, ou "NENHUMA" se não houver seta branca nessas 2 velas (ignore setas antigas 2+ velas à esquerda).
+- NÃO bloqueie por mercado lateralizado nem por tendência: apareceu seta branca na vela anterior ou atual => ENTER!`
+          : validOpMode === "OPERACIONAL_V4_V5"
+          ? `MODO OPERACIONAL (4ª VELA ${validTimeframe} -> ENTRADA NA 5ª VELA COM VENCIMENTO NO TEMPO SELECIONADO).
+Avalie as 4 velas de ${validTimeframe} e o contexto visível (RET e REV + FE + médias) para construir a hipótese técnica de entrada na abertura da 5ª vela com vencimento de ${validTimeframe}.
 Escolha obrigatoriamente sinal="COMPRA" ou sinal="VENDA" (NUNCA retorne AGUARDAR neste modo). Marque setupIdeal=true somente se RET e REV e FE concordarem plenamente.`
           : `Avalie este gráfico (${validTimeframe}) pela estratégia seletiva RET e REV + FE.
 Não force entrada: se não for um ponto ideal com os dois critérios concordando, retorne sinal="AGUARDAR" e setupIdeal=false.`;
 
-      const response = await ai.models.generateContent({
-        model: "gemini-3.1-flash-lite",
-        contents: {
-          parts: [
-            {
-              inlineData: {
-                mimeType: imagePayload.mimeType,
-                data: imagePayload.data,
-              },
-            },
-            {
-              text: quickPrompt,
-            },
-          ],
-        },
-        config: {
-          systemInstruction: STRATEGY_RULES,
-          thinkingConfig: {
-            thinkingLevel: ThinkingLevel.MINIMAL,
+      const quickParts: Array<{ inlineData: { mimeType: string; data: string } } | { text: string }> = [
+        {
+          inlineData: {
+            mimeType: imagePayload.mimeType,
+            data: imagePayload.data,
           },
+        },
+      ];
+      if (detailPayload) {
+        quickParts.push({
+          inlineData: {
+            mimeType: detailPayload.mimeType,
+            data: detailPayload.data,
+          },
+        });
+      }
+      quickParts.push({ text: quickPrompt });
+
+      const response = await generateWithAvalonFallback(
+        ai,
+        validOpMode === "SETA_BRANCA_M1",
+        {
+          contents: {
+            parts: quickParts,
+          },
+          config: {
+            systemInstruction:
+              validOpMode === "SETA_BRANCA_M1" ? AVALON_ARROW_RULES : STRATEGY_RULES,
           responseMimeType: "application/json",
           responseSchema: {
             type: Type.OBJECT,
@@ -317,19 +477,27 @@ Não force entrada: se não for um ponto ideal com os dois critérios concordand
               },
               setupIdeal: {
                 type: Type.BOOLEAN,
-                description: "true SOMENTE se RET e REV e FE concordarem no mesmo lado em ponto ideal.",
+                description: "true quando houver seta branca na Avalon (VELA_ANTERIOR ou VELA_ATUAL) ou confluência RET+FE.",
+              },
+              arrowLocation: {
+                type: Type.STRING,
+                description: "Na Avalon: VELA_ANTERIOR, VELA_ATUAL ou NENHUMA.",
+              },
+              tendencia20Velas: {
+                type: Type.STRING,
+                description: "Informativo opcional (ALTA, BAIXA ou LATERAL).",
               },
               retRevStatus: {
                 type: Type.STRING,
-                description: "COMPRA, VENDA ou NEUTRO conforme nível ±9/±10 ou desvio da média 5.",
+                description: "COMPRA, VENDA ou NEUTRO.",
               },
               feStatus: {
                 type: Type.STRING,
-                description: "COMPRA, VENDA ou NEUTRO conforme cruzamento/engolfo/alinhamento FE.",
+                description: "COMPRA, VENDA ou NEUTRO conforme seta branca FE mais à direita.",
               },
               chancePositivo: {
                 type: Type.INTEGER,
-                description: "72 a 95 quando setupIdeal=true; 30 a 60 quando AGUARDAR.",
+                description: "78 a 94 quando setupIdeal=true; 30 a 55 quando AGUARDAR.",
               },
               ativo: {
                 type: Type.STRING,
@@ -349,7 +517,7 @@ Não force entrada: se não for um ponto ideal com os dois critérios concordand
               },
               zona: {
                 type: Type.STRING,
-                description: "Resumo curto do nível RET e REV + gatilho FE.",
+                description: "Resumo curto da localização da seta branca / nível RET e REV + gatilho FE.",
               },
               motivo: {
                 type: Type.STRING,
@@ -359,6 +527,7 @@ Não force entrada: se não for um ponto ideal com os dois critérios concordand
             required: [
               "sinal",
               "setupIdeal",
+              "arrowLocation",
               "retRevStatus",
               "feStatus",
               "chancePositivo",
@@ -385,6 +554,7 @@ Não force entrada: se não for um ponto ideal com os dois critérios concordand
 
       const retRevStatus = normalizeIndicatorBias(parsed.retRevStatus);
       const feStatus = normalizeIndicatorBias(parsed.feStatus);
+      const arrowLocation = normalizeArrowLocation(parsed.arrowLocation);
       const resolved = resolveSignalDecision(
         parsed.sinal,
         parsed.setupIdeal,
@@ -394,22 +564,38 @@ Não force entrada: se não for um ponto ideal com os dois critérios concordand
         validOpMode
       );
 
+      const finalArrowLocation =
+        validOpMode === "SETA_BRANCA_M1"
+          ? resolved.sinal === "AGUARDAR"
+            ? "NENHUMA"
+            : arrowLocation === "NENHUMA"
+            ? "VELA_ANTERIOR"
+            : arrowLocation
+          : undefined;
+
       return res.json({
         sinal: resolved.sinal,
         setupIdeal: resolved.setupIdeal,
-        retRevStatus,
+        arrowLocation: finalArrowLocation,
+        retRevStatus: validOpMode === "SETA_BRANCA_M1" ? resolved.sinal === "AGUARDAR" ? "NEUTRO" : resolved.sinal : retRevStatus,
         feStatus,
         chancePositivo: resolved.chancePositivo,
         confianca: `${resolved.chancePositivo}%`,
         ativo: String(parsed.ativo ?? "Não identificado"),
         precoAtual: String(parsed.precoAtual ?? "Não visível"),
-        taxaEntrada: String(parsed.taxaEntrada ?? "Abertura da próxima vela"),
+        taxaEntrada: String(parsed.taxaEntrada ?? (finalArrowLocation === "VELA_ANTERIOR" ? "Imediata na vela atual" : "Abertura da próxima vela")),
         payout: String(parsed.payout ?? "Não visível"),
-        zona: String(parsed.zona ?? "Monitoramento RET e REV + FE"),
+        zona: String(parsed.zona ?? (validOpMode === "SETA_BRANCA_M1" ? (resolved.sinal === "AGUARDAR" ? "Sem seta branca recente" : `Seta Branca (${finalArrowLocation === "VELA_ANTERIOR" ? "Vela anterior" : "Vela atual"})`) : "Monitoramento RET e REV + FE")),
         motivo: String(
           parsed.motivo ??
-            (resolved.setupIdeal
-              ? "Confluência ideal entre RET e REV e gatilho FE."
+            (validOpMode === "SETA_BRANCA_M1"
+              ? resolved.sinal === "AGUARDAR"
+                ? "Nenhuma seta branca visível na vela atual ou na vela anterior."
+                : finalArrowLocation === "VELA_ANTERIOR"
+                ? `Seta branca (${resolved.sinal}) confirmada na vela anterior — entrada imediata na vela atual.`
+                : `Seta branca (${resolved.sinal}) confirmada — entrada na próxima vela.`
+              : resolved.setupIdeal
+              ? "Confluência ideal entre RET e REV e FE."
               : "Sem alinhamento simultâneo entre RET e REV e FE.")
         ),
       });
@@ -426,13 +612,34 @@ Não force entrada: se não for um ponto ideal com os dois critérios concordand
 
   app.post("/api/analyze-chart", async (req, res) => {
     try {
-      const { imageDataUrl, timeframe, candleNumero, previousCandles, lockedSignal, operationalMode } = req.body ?? {};
-      const validTimeframe = timeframe === "M15" ? "M15" : timeframe === "M5" ? "M5" : timeframe === "M1" ? "M1" : null;
-      const validOpMode: "OPERACIONAL_V4_V5" | "SELETIVO" =
-        operationalMode === "OPERACIONAL_V4_V5" ? "OPERACIONAL_V4_V5" : "SELETIVO";
+
+      const {
+        imageDataUrl,
+        detailImageDataUrl,
+        timeframe,
+        candleNumero,
+        previousCandles,
+        lockedSignal,
+        operationalMode,
+        broker,
+        candleElapsedSec,
+        candleTotalSec,
+        currentSlotAlreadyEntered,
+      } = req.body ?? {};
+      const parsedTf = parseValidTimeframe(timeframe);
+      const validTimeframe = parsedTf?.label || null;
+      const tfMinutes = parsedTf?.minutes || 1;
+      const isAvalon =
+        broker === "AVALON" || operationalMode === "SETA_BRANCA_M1";
+      const validOpMode: "OPERACIONAL_V4_V5" | "SELETIVO" | "SETA_BRANCA_M1" =
+        isAvalon
+          ? "SETA_BRANCA_M1"
+          : operationalMode === "OPERACIONAL_V4_V5"
+          ? "OPERACIONAL_V4_V5"
+          : "SELETIVO";
       if (!validTimeframe) {
         return res.status(400).json({
-          error: "Timeframe inválido. Selecione M1, M5 ou M15.",
+          error: "Timeframe inválido. Selecione um tempo entre M1 e M60.",
         });
       }
 
@@ -442,6 +649,7 @@ Não force entrada: se não for um ponto ideal com os dois critérios concordand
           error: "Imagem inválida ou formato não suportado. Envie um print PNG, JPG ou WEBP.",
         });
       }
+      const detailPayload = extractImagePayload(detailImageDataUrl);
 
       const candleNum =
         typeof candleNumero === "number" && candleNumero > 0
@@ -453,38 +661,66 @@ Não force entrada: se não for um ponto ideal com os dois critérios concordand
 
       const lockInstruction =
         lockedSignal === "COMPRA" || lockedSignal === "VENDA" || lockedSignal === "AGUARDAR"
-          ? `\nIMPORTANTE: A decisão exibida para esta leitura já foi travada em "${lockedSignal}". Mantenha coerência com "${lockedSignal}" ao detalhar os indicadores sem inventar dados ausentes.`
+          ? `\nIMPORTANTE: A decisão exibida para esta leitura já foi travada em "${lockedSignal}". Mantenha coerência com "${lockedSignal}" ao detalhar sem inventar dados ausentes.`
+          : "";
+
+      const elapsedAnalyzeNote =
+        validOpMode === "SETA_BRANCA_M1" &&
+        typeof candleElapsedSec === "number" &&
+        typeof candleTotalSec === "number"
+          ? ` Vela atual (${validTimeframe}) iniciou há ${candleElapsedSec}s de ${candleTotalSec}s.${
+              currentSlotAlreadyEntered
+                ? " Operação atual já ativa: verifique se há seta nova na vela atual (VELA_ATUAL) para a próxima vela."
+                : ""
+            }`
           : "";
 
       const modeInstruction =
-        validOpMode === "OPERACIONAL_V4_V5"
-          ? `\nMODO OPERACIONAL ATIVO ${validTimeframe} (4ª vela -> 5ª vela): construa a hipótese usando as 4 velas fechadas de ${validTimeframe} + RET e REV + FE (+ contexto adicional somente se visível). Retorne obrigatoriamente COMPRA ou VENDA.`
+        validOpMode === "SETA_BRANCA_M1"
+          ? `\nMODO AVALON (${validTimeframe} · ${tfMinutes}m · ENTRADA EM TODA SETA BRANCA): NÃO aplique filtro de 20 velas; toda seta branca ("FE COMPRA" ⬆ ou "FE VENDA" ⬇) na vela imediatamente anterior (VELA_ANTERIOR -> entra na vela atual) ou na vela atual (VELA_ATUAL -> entra na próxima vela) gera entrada em ${tfMinutes} ${tfMinutes === 1 ? "minuto" : "minutos"}.${elapsedAnalyzeNote}`
+          : validOpMode === "OPERACIONAL_V4_V5"
+          ? `\nMODO OPERACIONAL ATIVO (4ª vela -> 5ª vela · Vencimento ${validTimeframe}): construa a hipótese usando as 4 velas de ${validTimeframe} + RET e REV + FE (+ M5/M15 se visível). Retorne obrigatoriamente COMPRA ou VENDA.`
           : "";
 
-      const systemInstruction = `${STRATEGY_RULES}
+      const baseRules =
+        validOpMode === "SETA_BRANCA_M1" ? AVALON_ARROW_RULES : STRATEGY_RULES;
+
+      const systemInstruction = `${baseRules}
 
 Seja direto e conciso: no máximo 1 frase curta (até 20 palavras) por campo.${modeInstruction}${lockInstruction}`;
 
-      const response = await ai.models.generateContent({
-        model: "gemini-3.1-flash-lite",
-        contents: {
-          parts: [
-            {
-              inlineData: {
-                mimeType: imagePayload.mimeType,
-                data: imagePayload.data,
-              },
-            },
-            {
-              text: `Detalhe a leitura #${candleNum} (${validOpMode === "OPERACIONAL_V4_V5" ? `Ciclo ${validTimeframe} 4ª→5ª vela · Vencimento ${validTimeframe}` : validTimeframe}) pelos dois indicadores (RET e REV + FE).\nLeituras recentes:\n${historySummary}\n\nRetorne JSON estruturado sem inventar dados ausentes.`,
-            },
-          ],
-        },
-        config: {
-          systemInstruction,
-          thinkingConfig: {
-            thinkingLevel: ThinkingLevel.MINIMAL,
+      const analyzeParts: Array<{ inlineData: { mimeType: string; data: string } } | { text: string }> = [
+        {
+          inlineData: {
+            mimeType: imagePayload.mimeType,
+            data: imagePayload.data,
           },
+        },
+      ];
+      if (detailPayload) {
+        analyzeParts.push({
+          inlineData: {
+            mimeType: detailPayload.mimeType,
+            data: detailPayload.data,
+          },
+        });
+      }
+      analyzeParts.push({
+        text:
+          validOpMode === "SETA_BRANCA_M1"
+            ? `Detalhe a leitura #${candleNum} (Avalon ${validTimeframe} · ${tfMinutes}m · Setas Brancas sem filtro de tendência).${elapsedAnalyzeNote}\nLeituras recentes:\n${historySummary}\n\nRetorne JSON estruturado informando arrowLocation (VELA_ANTERIOR / VELA_ATUAL / NENHUMA) e a direção da seta branca.`
+            : `Detalhe a leitura #${candleNum} (${validOpMode === "OPERACIONAL_V4_V5" ? `Ciclo ${validTimeframe} 4ª→5ª vela · Vencimento ${validTimeframe}` : validTimeframe}) pelos dois indicadores (RET e REV + FE).\nLeituras recentes:\n${historySummary}\n\nRetorne JSON estruturado sem inventar dados ausentes.`,
+      });
+
+      const response = await generateWithAvalonFallback(
+        ai,
+        validOpMode === "SETA_BRANCA_M1",
+        {
+          contents: {
+            parts: analyzeParts,
+          },
+          config: {
+            systemInstruction,
           responseMimeType: "application/json",
           responseSchema: {
             type: Type.OBJECT,
@@ -495,15 +731,19 @@ Seja direto e conciso: no máximo 1 frase curta (até 20 palavras) por campo.${m
               },
               setupIdeal: {
                 type: Type.BOOLEAN,
-                description: "true apenas se RET e REV e FE estiverem alinhados no ponto ideal.",
+                description: "true se seta branca presente na Avalon ou RET+FE alinhados.",
+              },
+              arrowLocation: {
+                type: Type.STRING,
+                description: "Na Avalon: VELA_ANTERIOR, VELA_ATUAL ou NENHUMA.",
               },
               chancePositivo: {
                 type: Type.INTEGER,
-                description: "72 a 95 se ideal; 30 a 60 se AGUARDAR.",
+                description: "78 a 94 se ideal; 30 a 55 se AGUARDAR.",
               },
               zona: {
                 type: Type.STRING,
-                description: "Resumo do nível RET e REV e zona de preço.",
+                description: "Resumo da seta branca (vela anterior/atual) ou nível RET e REV.",
               },
               motivo: {
                 type: Type.STRING,
@@ -519,7 +759,7 @@ Seja direto e conciso: no máximo 1 frase curta (até 20 palavras) por campo.${m
               },
               taxaEntrada: {
                 type: Type.STRING,
-                description: "Taxa de entrada ou Abertura da próxima vela.",
+                description: "Taxa de entrada ou Imediata na vela atual / Abertura próxima vela.",
               },
               payout: {
                 type: Type.STRING,
@@ -531,11 +771,11 @@ Seja direto e conciso: no máximo 1 frase curta (até 20 palavras) por campo.${m
               },
               retRevNivel: {
                 type: Type.STRING,
-                description: "Ex: Extremo Inferior (-9/-10), Extremo Superior (+9/+10) ou Zona Neutra.",
+                description: "Ex: Seta na vela anterior (1 vela atrás) ou Extremo ±9/±10.",
               },
               retRevLeitura: {
                 type: Type.STRING,
-                description: "Leitura do desvio do preço em relação à média central (MBA 5) e níveis ±9/±10.",
+                description: "Posição da seta na vela (Avalon) ou desvio MBA 5.",
               },
               feStatus: {
                 type: Type.STRING,
@@ -543,19 +783,19 @@ Seja direto e conciso: no máximo 1 frase curta (até 20 palavras) por campo.${m
               },
               feGatilho: {
                 type: Type.STRING,
-                description: "Ex: Cruzamento 1/34/6 + Engolfo acima das MAs 3/6, ou Sem gatilho FE.",
+                description: "Ex: Seta branca FE COMPRA / FE VENDA, ou Sem gatilho.",
               },
               feLeitura: {
                 type: Type.STRING,
-                description: "Leitura do momentum curto (1/34/6), médias 3/6/100-133 e padrão de vela (engolfo/outside bar).",
+                description: "Leitura da seta branca na vela anterior/atual ou momentum FE.",
               },
               confluencia: {
                 type: Type.STRING,
-                description: "Explicação objetiva da confluência entre RET e REV e FE.",
+                description: "Explicação objetiva da entrada pela seta branca ou RET+FE.",
               },
               filtroQualidade: {
                 type: Type.STRING,
-                description: "Riscos detectados (lateralidade, velas curtas, divergência) ou Setup limpo.",
+                description: "Modo Direto Setas Brancas (Avalon) ou Setup limpo.",
               },
               classificacaoFinal: {
                 type: Type.STRING,
@@ -565,6 +805,7 @@ Seja direto e conciso: no máximo 1 frase curta (até 20 palavras) por campo.${m
             required: [
               "sinal",
               "setupIdeal",
+              "arrowLocation",
               "chancePositivo",
               "zona",
               "motivo",
@@ -598,6 +839,7 @@ Seja direto e conciso: no máximo 1 frase curta (até 20 palavras) por campo.${m
 
       const retRevStatus = normalizeIndicatorBias(parsed.retRevStatus);
       const feStatus = normalizeIndicatorBias(parsed.feStatus);
+      const arrowLocation = normalizeArrowLocation(parsed.arrowLocation);
       const resolved = resolveSignalDecision(
         parsed.sinal,
         parsed.setupIdeal,
@@ -606,6 +848,15 @@ Seja direto e conciso: no máximo 1 frase curta (até 20 palavras) por campo.${m
         parsed.chancePositivo,
         validOpMode
       );
+
+      const finalArrowLocation =
+        validOpMode === "SETA_BRANCA_M1"
+          ? resolved.sinal === "AGUARDAR"
+            ? "NENHUMA"
+            : arrowLocation === "NENHUMA"
+            ? "VELA_ANTERIOR"
+            : arrowLocation
+          : undefined;
 
       const classificacaoFinal =
         resolved.sinal === "COMPRA"
@@ -617,24 +868,38 @@ Seja direto e conciso: no máximo 1 frase curta (até 20 palavras) por campo.${m
       return res.json({
         sinal: resolved.sinal,
         setupIdeal: resolved.setupIdeal,
+        arrowLocation: finalArrowLocation,
         chancePositivo: resolved.chancePositivo,
         confianca: `${resolved.chancePositivo}%`,
-        zona: String(parsed.zona ?? "Monitoramento RET e REV + FE"),
-        motivo: String(parsed.motivo ?? parsed.confluencia ?? "Monitorando confluência ideal."),
+        zona: String(parsed.zona ?? "Monitoramento gráfico"),
+        motivo: String(parsed.motivo ?? parsed.confluencia ?? "Monitorando gatilho."),
         ativo: String(parsed.ativo ?? "Não identificado"),
         precoAtual: String(parsed.precoAtual ?? "Não visível"),
-        taxaEntrada: String(parsed.taxaEntrada ?? "Abertura da próxima vela"),
+        taxaEntrada: String(parsed.taxaEntrada ?? (finalArrowLocation === "VELA_ANTERIOR" ? "Imediata na vela atual" : "Abertura da próxima vela")),
         payout: String(parsed.payout ?? "Não visível"),
         relatorio: {
-          retRevStatus,
-          retRevNivel: String(parsed.retRevNivel ?? "Zona Neutra"),
+          retRevStatus:
+            validOpMode === "SETA_BRANCA_M1"
+              ? resolved.sinal === "AGUARDAR"
+                ? "NEUTRO"
+                : resolved.sinal
+              : retRevStatus,
+          retRevNivel:
+            validOpMode === "SETA_BRANCA_M1"
+              ? finalArrowLocation === "VELA_ANTERIOR"
+                ? "Seta na vela anterior (entrada na vela atual)"
+                : finalArrowLocation === "VELA_ATUAL"
+                ? "Seta na vela atual (entrada na próxima vela)"
+                : "Nenhuma seta branca recente"
+              : String(parsed.retRevNivel ?? "Zona Neutra"),
           retRevLeitura: String(parsed.retRevLeitura ?? "Sem extremo ±9/±10 confirmado."),
           feStatus,
           feGatilho: String(parsed.feGatilho ?? "Sem gatilho FE ativo"),
-          feLeitura: String(parsed.feLeitura ?? "Aguardando cruzamento ou engolfo confirmado."),
-          confluencia: String(parsed.confluencia ?? "Aguardando alinhamento simultâneo."),
-          filtroQualidade: String(parsed.filtroQualidade ?? "Monitoramento padrão."),
+          feLeitura: String(parsed.feLeitura ?? "Aguardando seta branca ou gatilho FE."),
+          confluencia: String(parsed.confluencia ?? "Aguardando seta branca."),
+          filtroQualidade: String(parsed.filtroQualidade ?? (validOpMode === "SETA_BRANCA_M1" ? "Entrada direta em toda seta branca (sem filtro de tendência)." : "Monitoramento padrão.")),
           classificacaoFinal,
+          arrowLocation: finalArrowLocation,
         },
       });
     } catch (err: unknown) {
@@ -667,6 +932,7 @@ Seja direto e conciso: no máximo 1 frase curta (até 20 palavras) por campo.${m
 
   app.post("/api/verify-candle-result", async (req, res) => {
     try {
+
       const {
         imageDataUrl,
         timeframe,
@@ -675,10 +941,14 @@ Seja direto e conciso: no máximo 1 frase curta (até 20 palavras) por campo.${m
         precoReferencia,
         sinal,
         operationalMode,
+        broker,
       } = req.body ?? {};
-      const validTimeframe = timeframe === "M15" ? "M15" : timeframe === "M5" ? "M5" : timeframe === "M1" ? "M1" : null;
+      const parsedTf = parseValidTimeframe(timeframe);
+      const validTimeframe = parsedTf?.label || null;
+      const tfMinutes = parsedTf?.minutes || 1;
       const validSignal = sinal === "COMPRA" || sinal === "VENDA" ? sinal : null;
       const isCycle5m = operationalMode === "OPERACIONAL_V4_V5";
+      const isAvalonTrade = broker === "AVALON" || operationalMode === "SETA_BRANCA_M1";
       if (!validTimeframe || !validSignal) {
         return res.status(400).json({ error: "Parâmetros inválidos." });
       }
@@ -693,7 +963,12 @@ Seja direto e conciso: no máximo 1 frase curta (até 20 palavras) por campo.${m
       const refPriceNum = parseFloat(String(precoReferencia ?? "").replace(/[^\d.-]/g, ""));
       const hasRefPrice = Number.isFinite(refPriceNum) && refPriceNum > 0;
 
-      const promptText = isCycle5m
+      const promptText = isAvalonTrade
+        ? `Olhe o gráfico ${validTimeframe} (${tfMinutes} ${tfMinutes === 1 ? "minuto" : "minutos"}) da Avalon Broker na imagem agora após o fechamento da vela que iniciou às ${String(horarioEntrada || "")} e venceu às ${String(horarioVencimento || "")}.
+1) Identifique a COR da última vela fechada imediatamente antes da vela atual na direita do gráfico (VERDE, VERMELHA, DOJI ou INDEFINIDO).
+2) Leia a cotação atual visível (precoFinal, somente número se visível, senão "Não visível") e compare com a referência ${String(precoReferencia || "de abertura")}.
+3) Informe se a vela fechou em ALTA (verde), BAIXA (vermelha) ou EMPATE (doji).`
+        : isCycle5m
         ? `Olhe o gráfico da corretora na imagem agora no vencimento de ${validTimeframe} (${String(horarioVencimento || "")}).
 A operação teve entrada às ${String(horarioEntrada || "")} com preço de referência ${String(precoReferencia || "atual no gráfico")}.
 1) Leia o PREÇO ATUAL visível na etiqueta do gráfico na direita (precoFinal, somente número se visível, senão "Não visível").

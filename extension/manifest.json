@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Orbit Trader - Executor Pocket Option",
-  "version": "1.3.3",
-  "description": "Conecta os sinais do Orbit Trader aos botões BUY/SELL da Pocket Option com ciclo 4ª→5ª vela, vencimento de 5m e registro WIN/LOSS/EMPATE.",
+  "name": "Orbit Trader - Executor Pocket & Avalon",
+  "version": "1.5.4",
+  "description": "Conecta os sinais do Orbit Trader aos botões BUY/SELL da Pocket Option e Acima/Abaixo da Avalon Broker (DOM e Canvas) com sincronização exata.",
   "permissions": [
     "storage",
     "tabs",
@@ -13,14 +13,16 @@
     "https://*.pocketoption.com/*",
     "https://pocketoption.com/*",
     "https://*.po.trade/*",
-    "https://po.trade/*"
+    "https://po.trade/*",
+    "https://*.avalonbroker.com/*",
+    "https://avalonbroker.com/*"
   ],
   "background": {
     "service_worker": "background.js"
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Orbit Trader Executor v1.3.3"
+    "default_title": "Orbit Trader Executor v1.5.4"
   },
   "content_scripts": [
     {
@@ -33,8 +35,11 @@
         "http://localhost/*",
         "http://127.0.0.1/*"
       ],
-      "js": ["orbit-bridge.js"],
+      "js": [
+        "orbit-bridge.js"
+      ],
       "all_frames": true,
+      "match_about_blank": true,
       "run_at": "document_idle"
     },
     {
@@ -42,9 +47,14 @@
         "https://*.pocketoption.com/*",
         "https://pocketoption.com/*",
         "https://*.po.trade/*",
-        "https://po.trade/*"
+        "https://po.trade/*",
+        "https://*.avalonbroker.com/*",
+        "https://avalonbroker.com/*"
       ],
-      "js": ["pocket-executor.js"],
+      "js": [
+        "pocket-executor.js"
+      ],
+      "all_frames": true,
       "run_at": "document_idle"
     }
   ]

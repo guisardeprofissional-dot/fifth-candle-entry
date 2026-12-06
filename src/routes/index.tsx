@@ -5,17 +5,17 @@ export const Route = createFileRoute("/")({
   ssr: false,
   head: () => ({
     meta: [
-      { title: "Orbit Trader — Automação M1, M5 e M15" },
+      { title: "Orbit Trader — Pocket Option e Avalon Broker" },
       {
         name: "description",
         content:
-          "Contagem de quatro velas em M1, M5 ou M15 e entrada automática na quinta vela pela extensão da corretora.",
+          "Automação Pocket Option em M1, M5 e M15 e leitura de setas na Avalon Broker com extensão executora.",
       },
-      { property: "og:title", content: "Orbit Trader — Automação M1, M5 e M15" },
+      { property: "og:title", content: "Orbit Trader — Pocket Option e Avalon Broker" },
       {
         property: "og:description",
         content:
-          "Contagem de quatro velas em M1, M5 ou M15 e entrada automática na quinta vela pela extensão da corretora.",
+          "Automação Pocket Option em M1, M5 e M15 e leitura de setas na Avalon Broker com extensão executora.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },

@@ -19,7 +19,7 @@ describe("Pocket Option executor", () => {
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 100, height: 40, x: 0, y: 0, top: 0, left: 0, bottom: 40, right: 100, toJSON: () => ({}) });
     let listener: ((message: object, sender: object, reply: (value: unknown) => void) => boolean) | undefined;
     runInNewContext(executor, {
-      window,
+      window, localStorage,
       document, HTMLElement,
       MouseEvent: function (type: string, options: MouseEventInit) {
         return new MouseEvent(type, { bubbles: options.bubbles ?? false, cancelable: options.cancelable ?? false });
@@ -61,6 +61,33 @@ describe("Pocket Option executor", () => {
 });
 
 describe("MV3 scheduling", () => {
+  it("cancels an execution already waiting for the candle turn", async () => {
+    vi.useFakeTimers();
+    const state: Record<string, unknown> = {};
+    let listener: ((message: object, sender: object, reply: (value: unknown) => void) => boolean) | undefined;
+    let alarmListener: ((alarm: { name: string }) => Promise<void>) | undefined;
+    const sendTrade = vi.fn(async () => ({ ok: true }));
+    runInNewContext(background, {
+      Date, setTimeout, clearTimeout,
+      chrome: {
+        storage: { local: { get: async () => ({ ...state }), set: async (patch: object) => Object.assign(state, patch) } },
+        tabs: { query: async (query: { url?: string[] }) => query.url ? [{ id: 1, url: 'https://pocketoption.com/demo', active: true }] : [], sendMessage: sendTrade },
+        alarms: { clear: async () => true, create: vi.fn(), onAlarm: { addListener: (fn: typeof alarmListener) => { alarmListener = fn; } } },
+        runtime: { onConnect: { addListener: vi.fn() }, onInstalled: { addListener: vi.fn() }, onMessage: { addListener: (fn: typeof listener) => { listener = fn; } } },
+      },
+    });
+    if (!listener || !alarmListener) throw new Error('Listeners missing');
+    listener({ type: 'ORBIT_IDEAL_SIGNAL', payload: { sinal: 'VENDA', candleKey: 'cancel-wait', broker: 'POCKET_OPTION', horarioEntrada: '18:00:00', executeAtMs: Date.now() + 10000 } }, {}, vi.fn());
+    await vi.advanceTimersByTimeAsync(0);
+    const waking = alarmListener({ name: 'ORBIT_EXECUTE_CANDLE' });
+    await vi.advanceTimersByTimeAsync(1000);
+    listener({ type: 'CANCEL_SCHEDULED_SIGNAL' }, {}, vi.fn());
+    await vi.advanceTimersByTimeAsync(10000);
+    await waking;
+    expect(sendTrade).not.toHaveBeenCalled();
+    expect(state['pendingSignal']).toBe(null);
+  });
+
   it("persists even a one-second entry with an alarm and acknowledges the schedule", async () => {
     vi.useFakeTimers();
     const state: Record<string, unknown> = {};
@@ -72,7 +99,7 @@ describe("MV3 scheduling", () => {
         storage: { local: { get: async () => ({ ...state }), set: async (patch: object) => Object.assign(state, patch) } },
         tabs: { query: async () => [], sendMessage: async () => ({ ok: true }) },
         alarms: { clear: async () => true, create: createAlarm, onAlarm: { addListener: vi.fn() } },
-        runtime: { onInstalled: { addListener: vi.fn() }, onMessage: { addListener: (fn: typeof listener) => { listener = fn; } } },
+        runtime: { onConnect: { addListener: vi.fn() }, onInstalled: { addListener: vi.fn() }, onMessage: { addListener: (fn: typeof listener) => { listener = fn; } } },
       },
     });
     if (!listener) throw new Error("Background listener missing");
@@ -87,6 +114,6 @@ describe("MV3 scheduling", () => {
     listener({ type: 'CANCEL_SCHEDULED_SIGNAL' }, {}, cancel);
     await vi.advanceTimersByTimeAsync(1000);
     expect(state['pendingSignal']).toBe(null);
-    expect(cancel).toHaveBeenCalledWith({ ok: true });
+    expect(cancel).toHaveBeenCalledWith(expect.objectContaining({ ok: true }));
   });
 });

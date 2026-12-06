@@ -1,4 +1,5 @@
-// @ts-nocheck -- imported verbatim from the original project
+// @ts-nocheck -- source application ported with Lovable runtime adaptations
+import { Button } from "@/components/ui/button";
 import { useState } from "react";
 import {
   ArrowDownRight,
@@ -6,38 +7,31 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
-  Clock,
   Equal,
-  ExternalLink,
-  Monitor,
   SkipForward,
-  Upload,
   X,
 } from "lucide-react";
 import type {
+  BrokerId,
   CurrencyCode,
   IndicatorBias,
   OperationalMode,
-  Timeframe,
   TradeResult,
   TradeSignal,
 } from "../types/trading";
 
 interface SignalCardProps {
+  broker: BrokerId;
+  avalonMinutes: number;
+  timeframe: string;
   currentSignal: TradeSignal | null;
   currentCandleKey: string;
   secondsRemaining: number;
-  triggerSeconds: number;
   operationalMode: OperationalMode;
-  timeframe: Timeframe;
   isAnalyzing: boolean;
-  isStreamConnected: boolean;
-  isRobotRunning: boolean;
-  displayCaptureBlocked: boolean;
+  confirmedCandleKeys: Record<string, boolean>;
+  onConfirmEntry: (candleKey: string) => void;
   onMarkResult: (id: number, res: TradeResult) => void;
-  onConnectTab: () => void;
-  onCaptureNow: () => void;
-  onTriggerUpload: () => void;
 }
 
 function formatMoney(value: number, currency: CurrencyCode): string {
@@ -46,9 +40,9 @@ function formatMoney(value: number, currency: CurrencyCode): string {
 }
 
 function getBiasTextClass(bias: IndicatorBias): string {
-  if (bias === "COMPRA") return "text-emerald-400";
-  if (bias === "VENDA") return "text-rose-400";
-  return "text-slate-400";
+  if (bias === "COMPRA") return "text-orbit-positive-hover";
+  if (bias === "VENDA") return "text-orbit-negative-hover";
+  return "text-orbit-muted";
 }
 
 function getBiasLabel(bias: IndicatorBias): string {
@@ -58,29 +52,28 @@ function getBiasLabel(bias: IndicatorBias): string {
 }
 
 export function SignalCard({
+  broker,
+  avalonMinutes,
+  timeframe,
   currentSignal,
   currentCandleKey,
   secondsRemaining,
-  triggerSeconds,
   operationalMode,
-  timeframe,
   isAnalyzing,
-  isStreamConnected,
-  isRobotRunning,
-  displayCaptureBlocked,
+  confirmedCandleKeys,
+  onConfirmEntry,
   onMarkResult,
-  onConnectTab,
-  onCaptureNow,
-  onTriggerUpload,
 }: SignalCardProps) {
   const [showDetails, setShowDetails] = useState(true);
-  const timeframeLabel = timeframe === "M1" ? "1m" : timeframe === "M5" ? "5m" : "15m";
 
   const isWaiting = currentSignal?.sinal === "AGUARDAR";
   const isIdealTrade =
     currentSignal?.sinal === "COMPRA" || currentSignal?.sinal === "VENDA";
-  const isOperationalCycle =
-    (currentSignal?.operationalMode || operationalMode) === "OPERACIONAL_V4_V5";
+  const effectiveOpMode = currentSignal?.operationalMode || operationalMode;
+  const isAvalonMode =
+    (currentSignal?.broker || broker) === "AVALON" ||
+    effectiveOpMode === "SETA_BRANCA_M1";
+  const isOperationalCycle = effectiveOpMode === "OPERACIONAL_V4_V5";
 
   const chancePositivo = currentSignal ? currentSignal.chancePositivo : 0;
   const payoutNumeric = currentSignal
@@ -92,38 +85,54 @@ export function SignalCard({
   const rep = currentSignal?.relatorio;
   const isForCurrentUpcomingCandle = Boolean(
     currentSignal &&
-      (currentSignal.candleKey === currentCandleKey || currentSignal.isSimulation)
+      (currentSignal.candleKey === currentCandleKey ||
+        currentSignal.executeNow ||
+        currentSignal.isSimulation)
   );
+  const isConfirmed = Boolean(
+    currentSignal && confirmedCandleKeys[currentSignal.candleKey]
+  );
+
+  const signalMinutesMatch = currentSignal?.timeframe?.match(/^M(\d+)$/i);
+  const signalMinutes = signalMinutesMatch
+    ? parseInt(signalMinutesMatch[1], 10)
+    : isAvalonMode
+    ? avalonMinutes
+    : 5;
 
   return (
     <section
       id="mesa"
-      aria-label="Sinal operacional RET e REV + FE"
-      className="bg-[#0e1525] border border-slate-800/90 rounded-xl p-6"
+      aria-label="Sinal operacional"
+      className="bg-orbit-surface border border-orbit-border/90 rounded-xl p-6"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
         <div>
-          <h2 className="font-display text-base font-bold text-white">
-            {operationalMode === "OPERACIONAL_V4_V5"
+          <h2 className="font-display text-base font-bold text-orbit-on-color">
+            {broker === "AVALON"
+              ? `Mesa Avalon Broker (M${avalonMinutes} · Setas Brancas)`
+              : operationalMode === "OPERACIONAL_V4_V5"
               ? `Mesa Operacional ${timeframe} (4ª → 5ª Vela) · RET e REV + FE`
               : "Mesa Seletiva · Estratégia RET e REV + FE"}
           </h2>
-          <p className="text-xs text-slate-400 mt-0.5">
-            {operationalMode === "OPERACIONAL_V4_V5"
-              ? `Avalia 4 velas fechadas de ${timeframe} para entrar automaticamente na 5ª vela com vencimento de ${timeframeLabel}`
+          <p className="text-xs text-orbit-muted mt-0.5">
+            {broker === "AVALON"
+              ? `Entra em toda seta branca (↑ Compra / ↓ Venda) — se a seta estiver na vela anterior, entra na vela atual; se na atual, na próxima (${avalonMinutes} ${avalonMinutes === 1 ? "minuto" : "minutos"})`
+              : operationalMode === "OPERACIONAL_V4_V5"
+              ? `Avalia 4 velas de ${timeframe} e entra automaticamente na quinta, com vencimento no mesmo tempo`
               : "Só indica entrada quando RET e REV (±9/±10) e FE (Cruzamento/Engolfo) coincidem no ponto ideal"}
           </p>
         </div>
 
         {currentSignal && !isAnalyzing && (
-          <div className="flex items-center gap-2 text-xs text-slate-400 font-mono tabular-nums">
-            <span>Ciclo #{currentSignal.candleNumero}</span>
+          <div className="flex items-center gap-2 text-xs text-orbit-muted font-mono tabular-nums">
+            <span>Leitura #{currentSignal.candleNumero}</span>
             <span aria-hidden="true">·</span>
             <span>{currentSignal.hora}</span>
             {currentSignal.isSimulation && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="text-amber-300 font-sans font-medium">
+                <span className="text-orbit-warning-text font-sans font-medium">
                   Simulação
                 </span>
               </>
@@ -132,192 +141,137 @@ export function SignalCard({
         )}
       </div>
 
-      {/* Monitoring bar */}
-      {!isAnalyzing && !isIdealTrade && (
-        <div className="mb-5 rounded-xl border border-slate-800 bg-[#090d16]/75 p-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 text-xs text-slate-300">
-            <Clock className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>
-              {!isRobotRunning
-                ? "Robô parado — clique em Iniciar robô para começar a contagem."
-                : operationalMode === "OPERACIONAL_V4_V5"
-                  ? `Modo Operacional ${timeframe} ativo — entrada automática na 5ª vela, com avaliação na 4ª vela (${triggerSeconds}s antes).`
-                  : isStreamConnected
-                    ? `Monitoramento automático ativo — o alerta só dispara quando RET e REV + FE formarem o setup ideal (checagem aos ${triggerSeconds}s).`
-                    : "Conecte a aba da Pocket Option para monitorar automaticamente."}
-            </span>
-          </div>
-          {isStreamConnected && (
-            <button
-              type="button"
-              onClick={onCaptureNow}
-              className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Checar Gráfico Agora
-            </button>
-          )}
-        </div>
-      )}
-
       {isAnalyzing ? (
-        <div className="py-12 px-6 rounded-xl border border-slate-800/80 bg-[#090d16]/70 flex flex-col items-center justify-center text-center gap-3">
-          <div className="w-9 h-9 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" />
+        <div className="py-12 px-6 rounded-xl border border-orbit-border/80 bg-orbit-background/70 flex flex-col items-center justify-center text-center gap-3">
+          <div className="w-9 h-9 border-2 border-orbit-positive border-t-transparent rounded-full animate-spin" />
           <div>
-            <p className="text-sm font-semibold text-white">
-              Avaliando ciclo RET e REV + FE (M1 / M5 / M15)
+            <p className="text-sm font-semibold text-orbit-on-color">
+              {broker === "AVALON"
+                ? `Lendo setas brancas na Avalon Broker (M${avalonMinutes})`
+                : "Avaliando ciclo RET e REV + FE (M1 / M5 / M15)"}
             </p>
-            <p className="text-xs text-slate-400 mt-1">
-              Lendo 4 velas fechadas de {timeframe} e registrando hipótese técnica antes da 5ª vela...
+            <p className="text-xs text-orbit-muted mt-1">
+              {broker === "AVALON"
+                ? "Verificando seta ↑ Compra / ↓ Venda na vela anterior e na vela atual..."
+                : `Lendo 4 velas de ${timeframe} antes da quinta vela...`}
             </p>
           </div>
         </div>
       ) : !currentSignal ? (
-        <div className="py-12 px-6 rounded-xl border border-slate-800/80 bg-[#090d16]/60 flex flex-col items-center justify-center text-center gap-4">
-          <div className="max-w-md space-y-1.5">
-            <p className="text-sm font-medium text-slate-200">
-              {isRobotRunning ? "Robô iniciado · aguardando a 4ª vela" : "Robô parado · clique em Iniciar robô"}
-            </p>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              A contagem usará 4 velas de {timeframe} e executará na 5ª. Espelhe a aba para analisar o gráfico ou pressione{" "}
-              <kbd className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200 font-mono text-[11px] whitespace-nowrap">
-                Ctrl + V
-              </kbd>{" "}
-              para testar um print agora.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            {displayCaptureBlocked ? (
-              <>
-                <button
-                  type="button"
-                  onClick={onTriggerUpload}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  Enviar Imagem
-                </button>
-                <a
-                  href={typeof window !== "undefined" ? window.location.href : "#"}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-xs transition-colors whitespace-nowrap shrink-0"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  Abrir em Nova Aba
-                </a>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={onConnectTab}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Monitor className="w-3.5 h-3.5" />
-                  Espelhar Aba Agora
-                </button>
-                <button
-                  type="button"
-                  onClick={onTriggerUpload}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  Enviar Imagem
-                </button>
-              </>
-            )}
-          </div>
+        <div className="py-12 px-6 rounded-xl border border-orbit-border/80 bg-orbit-background/60 flex flex-col items-center justify-center text-center gap-2">
+          <p className="text-sm font-medium text-orbit-text-strong">
+            {broker === "AVALON"
+              ? `Aguardando sinal na Avalon Broker (M${avalonMinutes})`
+              : "Aguardando sinal na Pocket Option"}
+          </p>
+          <p className="text-xs text-orbit-muted max-w-md leading-relaxed">
+            {broker === "AVALON"
+              ? `Use o botão Conectar Aba no topo para espelhar a Avalon em M${avalonMinutes} ou cole um print com `
+              : "Use o botão Conectar Aba no topo para espelhar a Pocket Option ou cole um print com "}
+            <kbd className="px-1.5 py-0.5 rounded bg-orbit-border text-orbit-text-strong font-mono text-[11px] whitespace-nowrap">
+              Ctrl + V
+            </kbd>
+            .
+          </p>
         </div>
       ) : isWaiting ? (
         /* AGUARDAR — NO TRADE RECOMMENDED */
-        <div className="rounded-xl p-6 border border-slate-800 bg-[#090d16]/75 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+        <div className="rounded-xl p-6 border border-orbit-border bg-orbit-background/75 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-orbit-muted">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono font-semibold text-white">
+              <span className="font-mono font-semibold text-orbit-on-color">
                 {currentSignal.ativo}
               </span>
-              <span aria-hidden="true" className="text-slate-600">·</span>
+              <span aria-hidden="true" className="text-orbit-divider">·</span>
               <span className="font-mono">
                 {currentSignal.timeframe} · Cotação: {currentSignal.precoAtual}
               </span>
             </div>
-            <span className="font-display font-bold text-amber-300">
-              AGUARDAR · SEM ENTRADA IDEAL
+            <span className="font-display font-bold text-orbit-warning-text">
+              {isAvalonMode
+                ? "AGUARDAR · SEM SETA BRANCA RECENTE"
+                : "AGUARDAR · SEM ENTRADA IDEAL"}
             </span>
           </div>
 
-          <div className="rounded-lg border border-slate-800/90 bg-[#0e1525] p-4">
-            <div className="text-lg font-display font-bold text-slate-100">
-              Nenhuma operação recomendada nesta leitura
+          <div className="rounded-lg border border-orbit-border/90 bg-orbit-surface p-4">
+            <div className="text-lg font-display font-bold text-orbit-text">
+              {isAvalonMode
+                ? "Aguardando próxima seta branca na vela atual ou anterior"
+                : "Nenhuma operação recomendada nesta leitura"}
             </div>
-            <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+            <p className="text-xs text-orbit-text-secondary mt-1 leading-relaxed">
               {currentSignal.motivo}
             </p>
           </div>
 
-          {rep && (
+          {rep && !isAvalonMode && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="rounded-lg border border-slate-800 bg-[#0e1525] p-3.5 space-y-1">
+              <div className="rounded-lg border border-orbit-border bg-orbit-surface p-3.5 space-y-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-slate-300">
+                  <span className="font-semibold text-orbit-text-secondary">
                     1. Indicador RET e REV (±9 / ±10)
                   </span>
                   <span className={`font-mono font-bold ${getBiasTextClass(rep.retRevStatus)}`}>
                     {getBiasLabel(rep.retRevStatus)}
                   </span>
                 </div>
-                <div className="text-slate-200 font-medium">{rep.retRevNivel}</div>
-                <div className="text-slate-400 leading-relaxed">{rep.retRevLeitura}</div>
+                <div className="text-orbit-text-strong font-medium">{rep.retRevNivel}</div>
+                <div className="text-orbit-muted leading-relaxed">{rep.retRevLeitura}</div>
               </div>
 
-              <div className="rounded-lg border border-slate-800 bg-[#0e1525] p-3.5 space-y-1">
+              <div className="rounded-lg border border-orbit-border bg-orbit-surface p-3.5 space-y-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-slate-300">
+                  <span className="font-semibold text-orbit-text-secondary">
                     2. Indicador FE (Cruzamento / Engolfo)
                   </span>
                   <span className={`font-mono font-bold ${getBiasTextClass(rep.feStatus)}`}>
                     {getBiasLabel(rep.feStatus)}
                   </span>
                 </div>
-                <div className="text-slate-200 font-medium">{rep.feGatilho}</div>
-                <div className="text-slate-400 leading-relaxed">{rep.feLeitura}</div>
+                <div className="text-orbit-text-strong font-medium">{rep.feGatilho}</div>
+                <div className="text-orbit-muted leading-relaxed">{rep.feLeitura}</div>
               </div>
             </div>
           )}
         </div>
       ) : (
-        /* COMPRA OR VENDA HYPOTHESIS */
+        /* COMPRA OR VENDA */
         <div
           className={`rounded-xl p-6 border transition-colors ${
             currentSignal.sinal === "COMPRA"
-              ? "bg-emerald-950/30 border-emerald-500/60"
-              : "bg-rose-950/30 border-rose-500/60"
+              ? "bg-orbit-positive-surface/30 border-orbit-positive/60"
+              : "bg-orbit-negative-surface/30 border-orbit-negative/60"
           }`}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-orbit-text-secondary mb-4">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono font-semibold text-white">
+              <span className="font-mono font-semibold text-orbit-on-color">
                 {currentSignal.ativo}
               </span>
-              <span aria-hidden="true" className="text-slate-600">·</span>
+              <span aria-hidden="true" className="text-orbit-divider">·</span>
               <span className="font-mono">
                 Ref.: {currentSignal.horarioEntrada} → Venc.:{" "}
-                {currentSignal.horarioVencimento || "5m"}
+                {currentSignal.horarioVencimento || `${signalMinutes}m`}
               </span>
-              <span aria-hidden="true" className="text-slate-600">·</span>
+              <span aria-hidden="true" className="text-orbit-divider">·</span>
               <span className="font-mono">
                 Preço Ref.: {currentSignal.precoReferencia || currentSignal.precoAtual}
               </span>
             </div>
 
             <span
-              className={`font-display font-bold tracking-tight ${
+              className={`font-display font-bold tracking-normal ${
                 currentSignal.sinal === "COMPRA"
-                  ? "text-emerald-300"
-                  : "text-rose-300"
+                  ? "text-orbit-positive-text"
+                  : "text-orbit-negative-text"
               }`}
             >
-              {currentSignal.setupIdeal
+              {isAvalonMode
+                ? currentSignal.executeNow
+                  ? `SETA NA VELA ANTERIOR → ENTRADA NA VELA ATUAL · ${currentSignal.timeframe}`
+                  : `SETA BRANCA AVALON → PRÓXIMA VELA · ${currentSignal.timeframe}`
+                : currentSignal.setupIdeal
                 ? "CONFLUÊNCIA IDEAL RET e REV + FE"
                 : isOperationalCycle
                 ? "HIPÓTESE OPERACIONAL 4ª→5ª VELA"
@@ -325,71 +279,34 @@ export function SignalCard({
             </span>
           </div>
 
-          {/* Automatic entry status: no confirmation click required. */}
+          {/* PROMINENT NEXT-CANDLE ACTION BUTTON */}
           <div className="mb-5">
-            <div
-              role="status"
-              className={`w-full py-4 px-5 rounded-xl font-display flex flex-wrap items-center justify-between gap-4 border ${
-                currentSignal.sinal === "COMPRA"
-                  ? "bg-emerald-600 text-white border-emerald-400"
-                  : "bg-rose-600 text-white border-rose-400"
-              }`}
-            >
-              <div className="flex items-center gap-3 text-left">
-                {currentSignal.sinal === "COMPRA" ? (
-                  <ArrowUpRight className="w-7 h-7 shrink-0" />
-                ) : (
-                  <ArrowDownRight className="w-7 h-7 shrink-0" />
-                )}
-                <div>
-                  <div className="text-xl sm:text-2xl font-extrabold tracking-tight leading-tight">
-                    {currentSignal.sinal === "COMPRA"
-                      ? `COMPRA AUTOMÁTICA NA 5ª VELA (CALL · ${timeframeLabel})`
-                      : `VENDA AUTOMÁTICA NA 5ª VELA (PUT · ${timeframeLabel})`}
-                  </div>
-                  <div className="text-xs font-medium mt-0.5 text-white/90">
-                    {`Entrada programada sem confirmação · ${formatMoney(
-                      currentSignal.valorEntrada,
-                      currentSignal.moeda
-                    )} às ${currentSignal.horarioEntrada} (venc. ${
-                      currentSignal.horarioVencimento || timeframeLabel
-                    })`}
-                  </div>
-                </div>
+            <div role="status" className={`w-full py-4 px-5 rounded-lg flex flex-wrap items-center justify-between gap-4 border ${currentSignal.sinal === "COMPRA" ? "bg-orbit-positive-strong text-orbit-on-color border-orbit-positive-hover" : "bg-orbit-negative-strong text-orbit-on-color border-orbit-negative-hover"}`}>
+              <div className="min-w-0 flex-1">
+                <div className="text-xl font-bold break-words">{currentSignal.sinal} AUTOMÁTICA {isAvalonMode ? currentSignal.executeNow ? "NA VELA ATUAL" : "NA PRÓXIMA VELA" : "NA 5ª VELA"} ({signalMinutes}m)</div>
+                <div className="mt-1 text-xs">Entrada programada sem confirmação · {formatMoney(currentSignal.valorEntrada, currentSignal.moeda)} às {currentSignal.horarioEntrada}</div>
               </div>
-
-              <div className="text-right font-mono tabular-nums shrink-0">
-                <div className="text-xs font-bold uppercase tracking-wider">
-                  {isForCurrentUpcomingCandle
-                    ? secondsRemaining <= 0
-                      ? "ENVIANDO ENTRADA"
-                      : `Execução em ${secondsRemaining}s`
-                    : `Entrada ${currentSignal.horarioEntrada}`}
-                </div>
-                <div className="text-sm font-extrabold">
-                  {chancePositivo}% prob. técnica
-                </div>
-              </div>
+              <div className="text-xs font-mono">{chancePositivo}% prob. técnica</div>
             </div>
           </div>
 
           {/* Entry & Validation Horizon Metrics */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-4 border-y border-white/10">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-4 border-y border-orbit-on-color/10">
             <div>
-              <span className="block text-[11px] text-slate-400 mb-1">
+              <span className="block text-[11px] text-orbit-muted mb-1">
                 Valor de Entrada
               </span>
-              <span className="font-mono text-base font-bold text-white tabular-nums">
+              <span className="font-mono text-base font-bold text-orbit-on-color tabular-nums">
                 {formatMoney(currentSignal.valorEntrada, currentSignal.moeda)}
               </span>
             </div>
 
             <div>
-              <span className="block text-[11px] text-slate-400 mb-1">
+              <span className="block text-[11px] text-orbit-muted mb-1">
                 Preço Ref. / Efetivo
               </span>
               <span
-                className="font-mono text-sm font-semibold text-slate-100 tabular-nums block truncate"
+                className="font-mono text-sm font-semibold text-orbit-text tabular-nums block truncate"
                 title={currentSignal.precoEfetivoEntrada || currentSignal.taxaEntrada}
               >
                 {currentSignal.precoEfetivoEntrada ||
@@ -399,20 +316,21 @@ export function SignalCard({
             </div>
 
             <div>
-              <span className="block text-[11px] text-slate-400 mb-1">
-                Entrada → Vencimento ({timeframeLabel})
+              <span className="block text-[11px] text-orbit-muted mb-1">
+                Entrada → Vencimento ({`${signalMinutes}m`})
               </span>
-              <span className="font-mono text-sm font-semibold text-slate-100 tabular-nums">
+              <span className="font-mono text-sm font-semibold text-orbit-text tabular-nums">
                 {currentSignal.horarioEntrada} →{" "}
-                {currentSignal.horarioVencimento || "5m"}
+                {currentSignal.horarioVencimento ||
+                  (`${signalMinutes}m`)}
               </span>
             </div>
 
             <div>
-              <span className="block text-[11px] text-slate-400 mb-1">
+              <span className="block text-[11px] text-orbit-muted mb-1">
                 Payout / Retorno Líq.
               </span>
-              <span className="font-mono text-sm font-semibold text-emerald-400 tabular-nums">
+              <span className="font-mono text-sm font-semibold text-orbit-positive-hover tabular-nums">
                 {currentSignal.payout} · +
                 {formatMoney(currentSignal.retornoEstimado, currentSignal.moeda)}
               </span>
@@ -422,7 +340,7 @@ export function SignalCard({
           {(currentSignal.ocorrenciaSincronizacao ||
             typeof currentSignal.atrasoProcessamentoMs === "number" ||
             typeof currentSignal.atrasoExecucaoMs === "number") && (
-            <div className="mt-3 text-[11px] font-mono text-slate-300 flex flex-wrap items-center gap-3">
+            <div className="mt-3 text-[11px] font-mono text-orbit-text-secondary flex flex-wrap items-center gap-3">
               {typeof currentSignal.atrasoProcessamentoMs === "number" && (
                 <span>Proc.: {currentSignal.atrasoProcessamentoMs}ms</span>
               )}
@@ -430,7 +348,7 @@ export function SignalCard({
                 <span>Exec.: {currentSignal.atrasoExecucaoMs}ms</span>
               )}
               {currentSignal.ocorrenciaSincronizacao && (
-                <span className="text-amber-300">
+                <span className="text-orbit-warning-text">
                   Sinc.: {currentSignal.ocorrenciaSincronizacao}
                 </span>
               )}
@@ -438,31 +356,33 @@ export function SignalCard({
           )}
 
           {lowPayoutWarning && (
-            <p className="mt-3 text-xs text-amber-300">
+            <p className="mt-3 text-xs text-orbit-warning-text">
               Aviso: payout atual abaixo de 70% ({currentSignal.payout}) reduz o
               retorno líquido desta operação.
             </p>
           )}
 
-          {/* Dual Indicator Confirmation Details */}
+          {/* Details */}
           {rep && (
-            <div className="mt-4 pt-4 border-t border-white/10">
+            <div className="mt-4 pt-4 border-t border-orbit-on-color/10">
               <div className="flex items-center justify-between gap-2 mb-3">
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold text-white">
-                    Leitura Técnica ({timeframe} · 4 velas · RET e REV + FE)
+                  <span className="text-xs font-semibold text-orbit-on-color">
+                    {isAvalonMode
+                      ? "Leitura Visual Avalon (Seta Branca M1)"
+                      : `Leitura Técnica (${timeframe} · 4 velas · RET e REV + FE)`}
                   </span>
                   {currentSignal.reportPending && (
-                    <span className="inline-flex items-center gap-1.5 text-[11px] text-amber-300">
-                      <span className="w-2.5 h-2.5 border border-amber-300 border-t-transparent rounded-full animate-spin" />
-                      Detalhando indicadores...
+                    <span className="inline-flex items-center gap-1.5 text-[11px] text-orbit-warning-text">
+                      <span className="w-2.5 h-2.5 border border-orbit-warning-text border-t-transparent rounded-full animate-spin" />
+                      Detalhando...
                     </span>
                   )}
                 </div>
-                <button
+                <Button variant="ghost"
                   type="button"
                   onClick={() => setShowDetails((prev) => !prev)}
-                  className="inline-flex items-center gap-1 text-xs text-slate-300 hover:text-white transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs text-orbit-text-secondary hover:text-orbit-on-color transition-colors cursor-pointer"
                 >
                   <span>{showDetails ? "Recolher" : "Ver detalhes"}</span>
                   {showDetails ? (
@@ -470,40 +390,44 @@ export function SignalCard({
                   ) : (
                     <ChevronDown className="w-3.5 h-3.5" />
                   )}
-                </button>
+                </Button>
               </div>
 
               {showDetails && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-[#090d16]/55 rounded-lg p-4 border border-white/5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-orbit-background/55 rounded-lg p-4 border border-orbit-on-color/5">
                   <div className="space-y-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-400">Indicador RET e REV</span>
+                      <span className="text-orbit-muted">
+                        {isAvalonMode ? "Seta Branca na Vela" : "Indicador RET e REV"}
+                      </span>
                       <span className={`font-mono font-bold ${getBiasTextClass(rep.retRevStatus)}`}>
                         {rep.retRevStatus}
                       </span>
                     </div>
-                    <div className="text-white font-medium">{rep.retRevNivel}</div>
-                    <div className="text-slate-300 leading-relaxed">{rep.retRevLeitura}</div>
+                    <div className="text-orbit-on-color font-medium">{rep.retRevNivel}</div>
+                    <div className="text-orbit-text-secondary leading-relaxed">{rep.retRevLeitura}</div>
                   </div>
 
                   <div className="space-y-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-400">Indicador FE</span>
+                      <span className="text-orbit-muted">
+                        {isAvalonMode ? "Confirmação Próxima Vela (M1)" : "Indicador FE"}
+                      </span>
                       <span className={`font-mono font-bold ${getBiasTextClass(rep.feStatus)}`}>
                         {rep.feStatus}
                       </span>
                     </div>
-                    <div className="text-white font-medium">{rep.feGatilho}</div>
-                    <div className="text-slate-300 leading-relaxed">{rep.feLeitura}</div>
+                    <div className="text-orbit-on-color font-medium">{rep.feGatilho}</div>
+                    <div className="text-orbit-text-secondary leading-relaxed">{rep.feLeitura}</div>
                   </div>
 
-                  <div className="sm:col-span-2 pt-2 border-t border-white/10 space-y-1">
-                    <div className="text-slate-200">
-                      <strong className="text-white">Confluência: </strong>
+                  <div className="sm:col-span-2 pt-2 border-t border-orbit-on-color/10 space-y-1">
+                    <div className="text-orbit-text-strong">
+                      <strong className="text-orbit-on-color">Leitura: </strong>
                       {rep.confluencia}
                     </div>
-                    <div className="text-slate-400">
-                      <strong className="text-slate-300">Filtro de qualidade: </strong>
+                    <div className="text-orbit-muted">
+                      <strong className="text-orbit-text-secondary">Filtro: </strong>
                       {rep.filtroQualidade}
                     </div>
                   </div>
@@ -512,63 +436,63 @@ export function SignalCard({
             </div>
           )}
 
-          <div className="mt-5 pt-4 border-t border-white/10 space-y-3">
+          <div className="mt-5 pt-4 border-t border-orbit-on-color/10 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-xs text-slate-300 font-medium">
-                Validar resultado no vencimento real ({timeframeLabel}):
+              <span className="text-xs text-orbit-text-secondary font-medium">
+                Validar resultado no vencimento ({`${signalMinutes}m`}):
               </span>
               <div className="flex flex-wrap items-center gap-2">
-                <button
+                <Button variant="ghost"
                   type="button"
                   onClick={() => onMarkResult(currentSignal.id, "WIN")}
                   className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     currentSignal.resultado === "WIN"
-                      ? "bg-emerald-500 text-slate-950"
-                      : "bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 border border-emerald-500/30"
+                      ? "bg-orbit-positive text-orbit-on-positive"
+                      : "bg-orbit-positive/15 text-orbit-positive-text hover:bg-orbit-positive/25 border border-orbit-positive/30"
                   }`}
                 >
                   <Check className="w-3.5 h-3.5" />
                   WIN
-                </button>
-                <button
+                </Button>
+                <Button variant="ghost"
                   type="button"
                   onClick={() => onMarkResult(currentSignal.id, "LOSS")}
                   className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     currentSignal.resultado === "LOSS"
-                      ? "bg-rose-500 text-white"
-                      : "bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 border border-rose-500/30"
+                      ? "bg-orbit-negative text-orbit-on-color"
+                      : "bg-orbit-negative/15 text-orbit-negative-text hover:bg-orbit-negative/25 border border-orbit-negative/30"
                   }`}
                 >
                   <X className="w-3.5 h-3.5" />
                   LOSS
-                </button>
-                <button
+                </Button>
+                <Button variant="ghost"
                   type="button"
                   onClick={() => onMarkResult(currentSignal.id, "EMPATE")}
                   className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     currentSignal.resultado === "EMPATE"
-                      ? "bg-amber-500 text-slate-950"
-                      : "bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 border border-amber-500/30"
+                      ? "bg-orbit-warning text-orbit-on-positive"
+                      : "bg-orbit-warning/15 text-orbit-warning-text hover:bg-orbit-warning/25 border border-orbit-warning/30"
                   }`}
                 >
                   <Equal className="w-3.5 h-3.5" />
                   Empate
-                </button>
-                <button
+                </Button>
+                <Button variant="ghost"
                   type="button"
                   onClick={() => onMarkResult(currentSignal.id, "PULADO")}
                   className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     currentSignal.resultado === "PULADO"
-                      ? "bg-slate-700 text-white"
-                      : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                      ? "bg-orbit-border-strong text-orbit-on-color"
+                      : "bg-orbit-border text-orbit-text-secondary hover:bg-orbit-border-strong"
                   }`}
                 >
                   <SkipForward className="w-3.5 h-3.5" />
                   Pular
-                </button>
+                </Button>
               </div>
             </div>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-orbit-muted">
               Validação considera payout, empates, preço efetivo e vencimento real; uma hipótese correta não representa lucro garantido.
             </p>
           </div>
