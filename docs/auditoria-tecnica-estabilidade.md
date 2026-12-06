@@ -52,8 +52,8 @@ A configuração `eslint.config.js` aplica as regras TypeScript/React a arquivos
 
 ### A9 — Testes configurados, cobertura ainda não comprovada
 **Gravidade: alta para liberação**
-`package.json` define `build`, `lint` e `test`; `vitest.config.ts` aponta para testes em `src/**/*.{test,spec}.{ts,tsx}`. Foi criado `.github/workflows/ci.yml` com instalação congelada, `tsc --noEmit`, lint, Vitest e build. Na execução CI mais recente [47674588851](https://github.com/guisardeprofissional-dot/fifth-candle-entry/actions/runs/47674588851), instalação, TypeScript, lint, testes e build passaram; 5 arquivos de teste e 21 testes passaram. O lint concluiu com 606 avisos, principalmente formatação Prettier e supressões `@ts-nocheck`, que continuam como dívida técnica.
-**Limitação:** o TypeScript não verifica o interior dos cinco arquivos com `@ts-nocheck`; a suíte não equivale a teste manual da extensão ou das rotas em produção.
+`package.json` define `build`, `lint` e `test`; `vitest.config.ts` aponta para testes em `src/**/*.{test,spec}.{ts,tsx}`. Foi criado `.github/workflows/ci.yml` com instalação congelada, `tsc --noEmit`, lint, Vitest e build. Na execução CI mais recente [47674967085](https://github.com/guisardeprofissional-dot/fifth-candle-entry/actions/runs/47674967085), instalação, TypeScript, lint, testes e build passaram; 5 arquivos de teste e 21 testes passaram. O lint concluiu com 603 avisos, principalmente formatação Prettier e duas supressões `@ts-nocheck`, que continuam como dívida técnica.
+**Limitação:** o TypeScript não verifica o interior dos dois arquivos com `@ts-nocheck`; a suíte não equivale a teste manual da extensão ou das rotas em produção.
 
 ### A10 — Estados padrão e configuração de extensão merecem revisão
 **Gravidade: média**
@@ -88,4 +88,4 @@ A configuração `eslint.config.js` aplica as regras TypeScript/React a arquivos
 
 ## Status
 
-**Auditoria estática e primeira validação automatizada concluídas na branch de auditoria. Shim corrigido; testes adicionados; CI aprovado (TypeScript, lint, 21 testes e build). Permanecem 606 avisos de lint, seis arquivos com `@ts-nocheck`, revisão de segurança do bridge, cobertura JS específica da extensão e testes manuais/integrados. A estratégia de sinais e os módulos de execução em corretoras não foram alterados.**
+**Auditoria estática e primeira validação automatizada concluídas na branch de auditoria. Shim corrigido; testes adicionados; CI aprovado (TypeScript, lint, 21 testes e build). Permanecem 603 avisos de lint, seis arquivos com `@ts-nocheck`, revisão de segurança do bridge, cobertura JS específica da extensão e testes manuais/integrados. A estratégia de sinais e os módulos de execução em corretoras não foram alterados.**
